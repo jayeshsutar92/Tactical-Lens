@@ -79,7 +79,21 @@ export function errorHandler(
     }
   }
 
-  // 4. Fallback for unhandled internal server errors
+  // 4. CORS Origin Policy Errors
+  if (err instanceof Error && err.message.includes('not allowed by CORS policy')) {
+    logger.warn(`CORS access blocked: ${err.message}`);
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'CORS_ERROR',
+        message: err.message,
+      },
+      detail: err.message,
+    });
+    return;
+  }
+
+  // 5. Fallback for unhandled internal server errors
   logger.error('Unhandled server exception:', err);
 
   res.status(500).json({

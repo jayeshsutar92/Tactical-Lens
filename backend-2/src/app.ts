@@ -3,6 +3,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import { config } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/logging.js';
+import { globalApiLimiter } from './middleware/rateLimiters.js';
 import { apiV1Router } from './routes/index.js';
 
 export function createApp(): Express {
@@ -17,10 +18,10 @@ export function createApp(): Express {
         if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
           return callback(null, true);
         }
-        return callback(null, true); // Dev-friendly fallback
+        return callback(new Error(`Origin '${origin}' not allowed by CORS policy`));
       },
       credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
     })
   );
@@ -43,10 +44,13 @@ export function createApp(): Express {
     });
   });
 
-  // 5. Versioned API Router
+  // 5. Global API Rate Limiter
+  app.use('/api', globalApiLimiter);
+
+  // 6. Versioned API Router
   app.use(config.apiPrefix, apiV1Router);
 
-  // 6. 404 Handler for Unmatched Routes
+  // 7. 404 Handler for Unmatched Routes
   app.use((req: Request, res: Response) => {
     res.status(404).json({
       success: false,
@@ -58,7 +62,7 @@ export function createApp(): Express {
     });
   });
 
-  // 7. Centralized Error Handler
+  // 8. Centralized Error Handler
   app.use(errorHandler);
 
   return app;

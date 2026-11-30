@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { AnalysisController } from '../controllers/analysisController.js';
+import { aiComputeLimiter } from '../middleware/rateLimiters.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 import {
   analysisCreateRequestSchema,
@@ -12,12 +13,14 @@ export const analysisRouter = Router();
 
 analysisRouter.post(
   '/',
+  aiComputeLimiter,
   validateBody(analysisCreateRequestSchema),
   AnalysisController.createAnalysis
 );
 
 analysisRouter.post(
   '/:id/follow-up',
+  aiComputeLimiter,
   validateParams(analysisIdParamSchema),
   validateBody(analysisFollowUpRequestSchema),
   AnalysisController.createFollowUp
