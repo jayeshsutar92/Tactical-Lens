@@ -50,30 +50,40 @@ export function errorHandler(
   // 3. PostgreSQL Specific Database Errors
   const pgErr = err as { code?: string; detail?: string; message?: string };
   if (pgErr && typeof pgErr.code === 'string') {
+    const isProd = process.env.NODE_ENV === 'production';
+
     // 23505: Unique violation
     if (pgErr.code === '23505') {
+      const safeDetail = isProd
+        ? 'A resource with conflicting unique attributes already exists.'
+        : (pgErr.detail || 'Unique constraint violation');
+
       res.status(409).json({
         success: false,
         error: {
           code: 'CONFLICT_ERROR',
           message: 'Resource already exists or constraint violated',
-          details: pgErr.detail,
+          details: isProd ? undefined : pgErr.detail,
         },
-        detail: pgErr.detail || 'Unique constraint violation',
+        detail: safeDetail,
       });
       return;
     }
 
     // 23503: Foreign key violation
     if (pgErr.code === '23503') {
+      const safeDetail = isProd
+        ? 'A referenced related resource does not exist.'
+        : (pgErr.detail || 'Foreign key violation');
+
       res.status(400).json({
         success: false,
         error: {
           code: 'FOREIGN_KEY_VIOLATION',
           message: 'Referenced entity does not exist',
-          details: pgErr.detail,
+          details: isProd ? undefined : pgErr.detail,
         },
-        detail: pgErr.detail || 'Foreign key violation',
+        detail: safeDetail,
       });
       return;
     }
@@ -93,7 +103,22 @@ export function errorHandler(
     return;
   }
 
-  // 5. Fallback for unhandled internal server errors
+  // 5. Payload Too Large Errors (from express.json / body-parser limits)
+  const httpErr = err as { status?: number; statusCode?: number; type?: string; message?: string };
+  if (httpErr && (httpErr.status === 413 || httpErr.statusCode === 413 || httpErr.type === 'entity.too.large')) {
+    logger.warn('Request payload exceeded maximum size limit (413)');
+    res.status(413).json({
+      success: false,
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload exceeds the maximum allowed size limit of 500kb.',
+      },
+      detail: 'Request payload exceeds the maximum allowed size limit of 500kb.',
+    });
+    return;
+  }
+
+  // 6. Fallback for unhandled internal server errors
   logger.error('Unhandled server exception:', err);
 
   res.status(500).json({

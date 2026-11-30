@@ -5,11 +5,13 @@ export const analysisIdParamSchema = z.object({
   id: uuidSchema,
 });
 
-export const analysisCreateRequestSchema = z.object({
-  scenario_id: uuidSchema,
-  user_query: z.string().max(500).optional().nullable(),
-  focus_areas: z.array(z.string()).optional().nullable(),
-});
+export const analysisCreateRequestSchema = z
+  .object({
+    scenario_id: uuidSchema,
+    user_query: z.string().max(500).optional().nullable(),
+    focus_areas: z.array(z.string()).optional().nullable(),
+  })
+  .strict();
 
 export const analysisQuerySchema = paginationQuerySchema.extend({
   scenario_id: uuidSchema.optional(),
@@ -131,9 +133,11 @@ export const analysisStatusResponseSchema = z.object({
   error_message: z.string().nullable().optional(),
 });
 
-export const analysisFollowUpRequestSchema = z.object({
-  question: z.string().min(3).max(1000),
-});
+export const analysisFollowUpRequestSchema = z
+  .object({
+    question: z.string().min(3).max(1000),
+  })
+  .strict();
 
 export const analysisFollowUpResponseSchema = z.object({
   analysis_id: uuidSchema,

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'http';
 import { createApp } from '../src/app.js';
 import { globalApiLimiter, aiComputeLimiter } from '../src/middleware/rateLimiters.js';
+import { errorHandler } from '../src/middleware/errorHandler.js';
+import { validateProductionConfig } from '../src/config/env.js';
 import express from 'express';
 
 describe('Security Controls: Helmet HTTP Security Headers', () => {
@@ -202,9 +204,182 @@ describe('Security Controls: Admin Guard on Knowledge Seeding', () => {
   });
 });
 
+describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
+  let server: Server;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    const app = createApp();
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        if (addr && typeof addr === 'object') {
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+  });
+
+  it('rejects request with unexpected fields on POST /api/v1/scenarios', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Valid Scenario Title',
+        match_phase: 'high_press',
+        tactical_situation: '4v3 Build-up',
+        unexpected_injected_field: 'malicious_content',
+      }),
+    });
+
+    expect(res.status).toBe(422);
+    const data = await res.json();
+    expect(data.error.code).toBe('VALIDATION_ERROR');
+    expect(data.detail).toContain('Unrecognized key(s) in object');
+  });
+
+  it('rejects empty payload on PATCH /api/v1/scenarios/:id with 422', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/scenarios/11111111-1111-1111-1111-111111111111`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(422);
+    const data = await res.json();
+    expect(data.error.code).toBe('VALIDATION_ERROR');
+    expect(data.detail).toContain('At least one field must be provided for update.');
+  });
+
+  it('rejects unexpected fields on POST /api/v1/analysis with 422', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/analysis`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scenario_id: '11111111-1111-1111-1111-111111111111',
+        rogue_property: 'not_allowed',
+      }),
+    });
+
+    expect(res.status).toBe(422);
+    const data = await res.json();
+    expect(data.error.code).toBe('VALIDATION_ERROR');
+    expect(data.detail).toContain('Unrecognized key(s) in object');
+  });
+});
+
+describe('Security Controls: Production Database Error Sanitization', () => {
+  it('omits raw pgErr.detail when NODE_ENV is production and returns safe messages', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+
+    const testApp = express();
+    testApp.get('/test-unique-err', (_req, _res, next) => {
+      next({ code: '23505', detail: 'Key (title)=(High Press) already exists.' });
+    });
+    testApp.use(errorHandler);
+
+    const testServer: Server = await new Promise((resolve) => {
+      const s = testApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = testServer.address();
+    const port = addr && typeof addr === 'object' ? addr.port : 0;
+
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/test-unique-err`);
+      expect(res.status).toBe(409);
+      const data = await res.json();
+      expect(data.error.code).toBe('CONFLICT_ERROR');
+      expect(data.error.details).toBeUndefined();
+      expect(data.detail).toBe('A resource with conflicting unique attributes already exists.');
+      expect(data.detail).not.toContain('Key (title)=(High Press)');
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      await new Promise<void>((resolve) => testServer.close(() => resolve()));
+    }
+  });
+});
+
+describe('Security Controls: Body Parser Limits (500kb)', () => {
+  let server: Server;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    const app = createApp();
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        if (addr && typeof addr === 'object') {
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+  });
+
+  it('rejects oversized JSON payloads exceeding 500kb with HTTP 413', async () => {
+    const oversizedBody = JSON.stringify({
+      data: 'a'.repeat(600 * 1024),
+    });
+
+    const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: oversizedBody,
+    });
+
+    expect(res.status).toBe(413);
+    const data = await res.json();
+    expect(data.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(data.error.message).toContain('500kb');
+  });
+});
+
+describe('Security Controls: Production Environment Secret Validation', () => {
+  it('throws a fatal error when critical secrets are missing in production', () => {
+    const origEnv = { ...process.env };
+    try {
+      delete process.env.DATABASE_URL;
+      delete process.env.GROQ_API_KEY;
+      delete process.env.ADMIN_SEED_SECRET;
+
+      expect(() => validateProductionConfig('production')).toThrow(
+        /Missing required production environment variables: DATABASE_URL, GROQ_API_KEY, ADMIN_SEED_SECRET/
+      );
+    } finally {
+      process.env = origEnv;
+    }
+  });
+
+  it('passes validation when all production secrets are configured', () => {
+    const origEnv = { ...process.env };
+    try {
+      process.env.DATABASE_URL = 'postgresql://user:pass@host:5432/db';
+      process.env.GROQ_API_KEY = 'gsk_valid_key';
+      process.env.ADMIN_SEED_SECRET = 'seed_secret_123';
+
+      expect(() => validateProductionConfig('production')).not.toThrow();
+    } finally {
+      process.env = origEnv;
+    }
+  });
+});
+
 describe('Security Controls: Rate Limiters Middleware', () => {
   afterAll(() => {
-    // Reset key counts so subsequent test runs remain clean
     if (typeof (globalApiLimiter as any).resetKey === 'function') {
       (globalApiLimiter as any).resetKey('127.0.0.1');
     }

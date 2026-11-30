@@ -45,6 +45,36 @@ export const config = {
   groqMaxRetries: parseInt(process.env.GROQ_MAX_RETRIES || '3', 10),
   embeddingModel: process.env.EMBEDDING_MODEL || 'Xenova/bge-small-en-v1.5',
   embeddingDimension: parseInt(process.env.EMBEDDING_DIMENSION || '384', 10),
+  adminSeedSecret: process.env.ADMIN_SEED_SECRET || '',
 } as const;
 
 export type Config = typeof config;
+
+/**
+ * Validates that all required operational secrets are present in production.
+ * Throws a descriptive configuration error and aborts boot if critical variables are missing.
+ */
+export function validateProductionConfig(targetEnv = process.env.NODE_ENV): void {
+  if (targetEnv === 'production') {
+    const missing: string[] = [];
+
+    if (!process.env.DATABASE_URL || process.env.DATABASE_URL.trim() === '') {
+      missing.push('DATABASE_URL');
+    }
+    if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY.trim() === '') {
+      missing.push('GROQ_API_KEY');
+    }
+    if (!process.env.ADMIN_SEED_SECRET || process.env.ADMIN_SEED_SECRET.trim() === '') {
+      missing.push('ADMIN_SEED_SECRET');
+    }
+
+    if (missing.length > 0) {
+      throw new Error(
+        `[FATAL CONFIGURATION ERROR] Missing required production environment variables: ${missing.join(', ')}`
+      );
+    }
+  }
+}
+
+// Execute startup validation on import
+validateProductionConfig();

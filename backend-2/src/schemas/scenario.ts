@@ -41,18 +41,25 @@ export const matchContextSchema = z.object({
     .optional(),
 });
 
-export const scenarioCreateSchema = z.object({
-  title: z.string().min(3).max(255),
-  description: z.string().optional().nullable(),
-  match_phase: z.string().min(1).max(50),
-  tactical_situation: z.string().min(1).max(100),
-  attacking_team: teamTacticalSetupSchema,
-  defending_team: teamTacticalSetupSchema,
-  ball_position: ballPositionSchema,
-  match_context: matchContextSchema.optional().nullable(),
-});
+export const scenarioCreateSchema = z
+  .object({
+    title: z.string().min(3).max(255),
+    description: z.string().optional().nullable(),
+    match_phase: z.string().min(1).max(50),
+    tactical_situation: z.string().min(1).max(100),
+    attacking_team: teamTacticalSetupSchema,
+    defending_team: teamTacticalSetupSchema,
+    ball_position: ballPositionSchema,
+    match_context: matchContextSchema.optional().nullable(),
+  })
+  .strict();
 
-export const scenarioUpdateSchema = scenarioCreateSchema.partial();
+export const scenarioUpdateSchema = scenarioCreateSchema
+  .partial()
+  .strict()
+  .refine((data: Record<string, unknown>) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided for update.',
+  });
 
 export const scenarioQuerySchema = paginationQuerySchema.extend({
   match_phase: z.string().optional(),

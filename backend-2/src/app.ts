@@ -31,8 +31,8 @@ export function createApp(): Express {
   );
 
   // 2. Request Parsers
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '500kb' }));
+  app.use(express.urlencoded({ extended: true, limit: '500kb' }));
 
   // 3. Structured Request Logging
   app.use(requestLogger);
