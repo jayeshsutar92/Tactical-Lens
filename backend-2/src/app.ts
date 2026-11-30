@@ -1,3 +1,4 @@
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
 import helmet from 'helmet';
@@ -33,6 +34,7 @@ export function createApp(): Express {
   // 2. Request Parsers
   app.use(express.json({ limit: '500kb' }));
   app.use(express.urlencoded({ extended: true, limit: '500kb' }));
+  app.use(cookieParser());
 
   // 3. Structured Request Logging
   app.use(requestLogger);

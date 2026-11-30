@@ -38,6 +38,83 @@ const floatArray = customType<{ data: number[] }>({
 const isoNow = () => new Date().toISOString();
 
 // ==========================================
+// 0. USERS TABLE
+// ==========================================
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    email: varchar('email', { length: 255 }).notNull().unique(),
+    password_hash: varchar('password_hash', { length: 255 }).notNull(),
+    name: varchar('name', { length: 100 }).notNull(),
+    role: varchar('role', { length: 50 }).default('user').notNull(),
+    is_active: boolean('is_active').default(true).notNull(),
+    created_at: timestamp('created_at', { withTimezone: true, mode: 'string' })
+      .notNull()
+      .$defaultFn(isoNow),
+    updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' })
+      .notNull()
+      .$defaultFn(isoNow)
+      .$onUpdateFn(isoNow),
+  },
+  (table) => [
+    index('ix_users_email').on(table.email),
+  ]
+);
+
+// ==========================================
+// REFRESH TOKENS TABLE
+// ==========================================
+export const refreshTokens = pgTable(
+  'refresh_tokens',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    user_id: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token_hash: varchar('token_hash', { length: 255 }).notNull(),
+    expires_at: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    is_revoked: boolean('is_revoked').default(false).notNull(),
+    created_at: timestamp('created_at', { withTimezone: true, mode: 'string' })
+      .notNull()
+      .$defaultFn(isoNow),
+  },
+  (table) => [
+    index('ix_refresh_tokens_user_id').on(table.user_id),
+    index('ix_refresh_tokens_token_hash').on(table.token_hash),
+  ]
+);
+
+// ==========================================
+// PASSWORD RESET TOKENS TABLE
+// ==========================================
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    user_id: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token_hash: varchar('token_hash', { length: 255 }).notNull(),
+    expires_at: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    is_used: boolean('is_used').default(false).notNull(),
+    created_at: timestamp('created_at', { withTimezone: true, mode: 'string' })
+      .notNull()
+      .$defaultFn(isoNow),
+  },
+  (table) => [
+    index('ix_password_reset_tokens_user_id').on(table.user_id),
+    index('ix_password_reset_tokens_token_hash').on(table.token_hash),
+  ]
+);
+
+// ==========================================
 // 1. SCENARIOS TABLE
 // ==========================================
 export const scenarios = pgTable(
@@ -46,6 +123,7 @@ export const scenarios = pgTable(
     id: uuid('id')
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
+    user_id: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
     title: varchar('title', { length: 255 }).notNull(),
     description: text('description'),
     match_phase: varchar('match_phase', { length: 50 }).notNull(),
@@ -65,6 +143,7 @@ export const scenarios = pgTable(
       .$onUpdateFn(isoNow),
   },
   (table) => [
+    index('ix_scenarios_user_id').on(table.user_id),
     index('ix_scenarios_title').on(table.title),
     index('ix_scenarios_match_phase').on(table.match_phase),
     index('ix_scenarios_is_prepared').on(table.is_prepared),
@@ -193,7 +272,17 @@ export const knowledgeChunks = pgTable(
 // ==========================================
 // DRIZZLE RELATIONS
 // ==========================================
-export const scenariosRelations = relations(scenarios, ({ many }) => ({
+export const usersRelations = relations(users, ({ many }) => ({
+  scenarios: many(scenarios),
+  refreshTokens: many(refreshTokens),
+  passwordResetTokens: many(passwordResetTokens),
+}));
+
+export const scenariosRelations = relations(scenarios, ({ one, many }) => ({
+  user: one(users, {
+    fields: [scenarios.user_id],
+    references: [users.id],
+  }),
   analyses: many(analyses),
 }));
 
@@ -201,6 +290,20 @@ export const analysesRelations = relations(analyses, ({ one }) => ({
   scenario: one(scenarios, {
     fields: [analyses.scenario_id],
     references: [scenarios.id],
+  }),
+}));
+
+export const refreshTokensRelations = relations(refreshTokens, ({ one }) => ({
+  user: one(users, {
+    fields: [refreshTokens.user_id],
+    references: [users.id],
+  }),
+}));
+
+export const passwordResetTokensRelations = relations(passwordResetTokens, ({ one }) => ({
+  user: one(users, {
+    fields: [passwordResetTokens.user_id],
+    references: [users.id],
   }),
 }));
 
@@ -216,6 +319,12 @@ export const knowledgeChunksRelations = relations(knowledgeChunks, ({ one }) => 
 }));
 
 // Export inferred types
+export type UserRecord = typeof users.$inferSelect;
+export type NewUserRecord = typeof users.$inferInsert;
+export type RefreshTokenRecord = typeof refreshTokens.$inferSelect;
+export type NewRefreshTokenRecord = typeof refreshTokens.$inferInsert;
+export type PasswordResetTokenRecord = typeof passwordResetTokens.$inferSelect;
+export type NewPasswordResetTokenRecord = typeof passwordResetTokens.$inferInsert;
 export type ScenarioRecord = typeof scenarios.$inferSelect;
 export type NewScenarioRecord = typeof scenarios.$inferInsert;
 export type AnalysisRecord = typeof analyses.$inferSelect;

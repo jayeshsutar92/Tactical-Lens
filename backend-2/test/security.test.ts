@@ -355,9 +355,11 @@ describe('Security Controls: Production Environment Secret Validation', () => {
       delete process.env.DATABASE_URL;
       delete process.env.GROQ_API_KEY;
       delete process.env.ADMIN_SEED_SECRET;
+      delete process.env.JWT_SECRET;
+      delete process.env.JWT_REFRESH_SECRET;
 
       expect(() => validateProductionConfig('production')).toThrow(
-        /Missing required production environment variables: DATABASE_URL, GROQ_API_KEY, ADMIN_SEED_SECRET/
+        /Missing required production environment variables: DATABASE_URL, GROQ_API_KEY, ADMIN_SEED_SECRET, JWT_SECRET, JWT_REFRESH_SECRET/
       );
     } finally {
       process.env = origEnv;
@@ -370,6 +372,8 @@ describe('Security Controls: Production Environment Secret Validation', () => {
       process.env.DATABASE_URL = 'postgresql://user:pass@host:5432/db';
       process.env.GROQ_API_KEY = 'gsk_valid_key';
       process.env.ADMIN_SEED_SECRET = 'seed_secret_123';
+      process.env.JWT_SECRET = 'prod_jwt_secret_key_12345';
+      process.env.JWT_REFRESH_SECRET = 'prod_jwt_refresh_secret_key_67890';
 
       expect(() => validateProductionConfig('production')).not.toThrow();
     } finally {

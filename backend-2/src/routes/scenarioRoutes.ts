@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { ScenarioController } from '../controllers/scenarioController.js';
+import { optionalAuth } from '../middleware/auth.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 import {
   scenarioCreateSchema,
@@ -9,6 +10,8 @@ import {
 } from '../schemas/scenario.js';
 
 export const scenarioRouter = Router();
+
+scenarioRouter.use(optionalAuth);
 
 scenarioRouter.get(
   '/',

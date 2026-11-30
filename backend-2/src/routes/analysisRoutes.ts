@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { AnalysisController } from '../controllers/analysisController.js';
+import { optionalAuth } from '../middleware/auth.js';
 import { aiComputeLimiter } from '../middleware/rateLimiters.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 import {
@@ -10,6 +11,8 @@ import {
 } from '../schemas/analysis.js';
 
 export const analysisRouter = Router();
+
+analysisRouter.use(optionalAuth);
 
 analysisRouter.post(
   '/',

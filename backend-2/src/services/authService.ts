@@ -1,0 +1,353 @@
+import crypto from 'crypto';
+import { and, eq } from 'drizzle-orm';
+import { db, users, refreshTokens, passwordResetTokens, type UserRecord } from '../db/index.js';
+import {
+  dummyVerify,
+  generateAccessToken,
+  generateRefreshToken,
+  generateRandomToken,
+  hashPassword,
+  hashToken,
+  verifyPassword,
+  verifyRefreshToken,
+} from '../utils/auth.js';
+import type { LoginInput, RegisterInput, UserResponse } from '../schemas/auth.js';
+import { BadRequestError, ConflictError, UnauthorizedError } from '../utils/errors.js';
+import { config } from '../config/env.js';
+
+export class AuthService {
+  /**
+   * Sanitizes a raw database user record into a safe, client-facing representation.
+   * Strictly guarantees password_hash is never leaked.
+   */
+  public static sanitizeUser(user: UserRecord): UserResponse {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      is_active: user.is_active,
+      created_at: user.created_at,
+      updated_at: user.updated_at,
+    };
+  }
+
+  /**
+   * Registers a new user with bcrypt-hashed password and issues initial access + refresh tokens.
+   */
+  public static async register(input: RegisterInput): Promise<{
+    user: UserResponse;
+    accessToken: string;
+    refreshToken: string;
+  }> {
+    const existing = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, input.email))
+      .limit(1);
+
+    if (existing.length > 0) {
+      throw new ConflictError('An account with this email address already exists.');
+    }
+
+    const hashedPassword = await hashPassword(input.password);
+    const userId = crypto.randomUUID();
+    const now = new Date().toISOString();
+
+    const [newUser] = await db
+      .insert(users)
+      .values({
+        id: userId,
+        email: input.email,
+        password_hash: hashedPassword,
+        name: input.name,
+        role: 'user',
+        is_active: true,
+        created_at: now,
+        updated_at: now,
+      })
+      .returning();
+
+    const accessToken = generateAccessToken({
+      userId: newUser.id,
+      email: newUser.email,
+      role: newUser.role,
+    });
+
+    const rawRefreshToken = generateRefreshToken({ userId: newUser.id });
+    const tokenHash = hashToken(rawRefreshToken);
+    const refreshExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    await db.insert(refreshTokens).values({
+      id: crypto.randomUUID(),
+      user_id: newUser.id,
+      token_hash: tokenHash,
+      expires_at: refreshExpiry,
+      is_revoked: false,
+      created_at: now,
+    });
+
+    return {
+      user: this.sanitizeUser(newUser),
+      accessToken,
+      refreshToken: rawRefreshToken,
+    };
+  }
+
+  /**
+   * Authenticates user credentials with constant-time verification to prevent user enumeration.
+   */
+  public static async login(input: LoginInput): Promise<{
+    user: UserResponse;
+    accessToken: string;
+    refreshToken: string;
+  }> {
+    const rows = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, input.email))
+      .limit(1);
+
+    const user = rows[0];
+
+    // If user does not exist or is inactive, execute a dummy bcrypt comparison to neutralize response timing differentials
+    if (!user || !user.is_active) {
+      await dummyVerify(input.password);
+      throw new UnauthorizedError('Invalid email or password.');
+    }
+
+    const isMatch = await verifyPassword(input.password, user.password_hash);
+    if (!isMatch) {
+      throw new UnauthorizedError('Invalid email or password.');
+    }
+
+    const accessToken = generateAccessToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+    });
+
+    const rawRefreshToken = generateRefreshToken({ userId: user.id });
+    const tokenHash = hashToken(rawRefreshToken);
+    const now = new Date().toISOString();
+    const refreshExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    await db.insert(refreshTokens).values({
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      token_hash: tokenHash,
+      expires_at: refreshExpiry,
+      is_revoked: false,
+      created_at: now,
+    });
+
+    return {
+      user: this.sanitizeUser(user),
+      accessToken,
+      refreshToken: rawRefreshToken,
+    };
+  }
+
+  /**
+   * Validates refresh token, detects reuse of revoked tokens, and issues new token pair (rotation).
+   */
+  public static async refreshToken(rawRefreshToken?: string): Promise<{
+    user: UserResponse;
+    accessToken: string;
+    refreshToken: string;
+  }> {
+    if (!rawRefreshToken) {
+      throw new UnauthorizedError('Refresh token required.');
+    }
+
+    const payload = verifyRefreshToken(rawRefreshToken);
+    if (!payload || !payload.userId) {
+      throw new UnauthorizedError('Invalid or expired refresh token.');
+    }
+
+    const tokenHash = hashToken(rawRefreshToken);
+
+    const tokenRows = await db
+      .select()
+      .from(refreshTokens)
+      .where(eq(refreshTokens.token_hash, tokenHash))
+      .limit(1);
+
+    const record = tokenRows[0];
+
+    // If token not found in DB or already revoked -> Possible token theft / replay attack!
+    if (!record || record.is_revoked) {
+      if (record) {
+        // Invalidate all tokens for this user compromised family
+        await db
+          .update(refreshTokens)
+          .set({ is_revoked: true })
+          .where(eq(refreshTokens.user_id, record.user_id));
+      }
+      throw new UnauthorizedError('Refresh token is invalid or has been revoked.');
+    }
+
+    // Check expiry
+    if (new Date(record.expires_at) < new Date()) {
+      await db
+        .update(refreshTokens)
+        .set({ is_revoked: true })
+        .where(eq(refreshTokens.id, record.id));
+      throw new UnauthorizedError('Refresh token has expired. Please log in again.');
+    }
+
+    // Mark current refresh token as revoked (one-time rotation)
+    await db
+      .update(refreshTokens)
+      .set({ is_revoked: true })
+      .where(eq(refreshTokens.id, record.id));
+
+    // Retrieve user
+    const userRows = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, record.user_id), eq(users.is_active, true)))
+      .limit(1);
+
+    const user = userRows[0];
+    if (!user) {
+      throw new UnauthorizedError('User account not found or disabled.');
+    }
+
+    // Issue rotated tokens
+    const newAccessToken = generateAccessToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+    });
+
+    const newRawRefreshToken = generateRefreshToken({ userId: user.id });
+    const newTokenHash = hashToken(newRawRefreshToken);
+    const now = new Date().toISOString();
+    const newExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    await db.insert(refreshTokens).values({
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      token_hash: newTokenHash,
+      expires_at: newExpiry,
+      is_revoked: false,
+      created_at: now,
+    });
+
+    return {
+      user: this.sanitizeUser(user),
+      accessToken: newAccessToken,
+      refreshToken: newRawRefreshToken,
+    };
+  }
+
+  /**
+   * Revokes the provided refresh token.
+   */
+  public static async logout(rawRefreshToken?: string): Promise<void> {
+    if (rawRefreshToken) {
+      const tokenHash = hashToken(rawRefreshToken);
+      await db
+        .update(refreshTokens)
+        .set({ is_revoked: true })
+        .where(eq(refreshTokens.token_hash, tokenHash));
+    }
+  }
+
+  /**
+   * Creates a single-use cryptographically random password reset token and saves its SHA-256 hash.
+   * Always returns a generic confirmation message to prevent email enumeration.
+   */
+  public static async forgotPassword(email: string): Promise<{
+    message: string;
+    resetToken?: string;
+  }> {
+    const rows = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), eq(users.is_active, true)))
+      .limit(1);
+
+    const user = rows[0];
+    const genericMessage =
+      'If an account with that email exists, password reset instructions have been generated.';
+
+    if (!user) {
+      return { message: genericMessage };
+    }
+
+    // Invalidate existing unused reset tokens for this user
+    await db
+      .update(passwordResetTokens)
+      .set({ is_used: true })
+      .where(eq(passwordResetTokens.user_id, user.id));
+
+    const rawToken = generateRandomToken();
+    const tokenHash = hashToken(rawToken);
+    const now = new Date().toISOString();
+    // Expiration: 20 minutes
+    const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+
+    await db.insert(passwordResetTokens).values({
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      token_hash: tokenHash,
+      expires_at: expiresAt,
+      is_used: false,
+      created_at: now,
+    });
+
+    return {
+      message: genericMessage,
+      // Only expose rawToken in non-production environments to allow test runners and local development validation
+      resetToken: config.env === 'production' ? undefined : rawToken,
+    };
+  }
+
+  /**
+   * Resets the user's password using a valid, unexpired reset token.
+   * Automatically invalidates all active sessions/refresh tokens for the account upon completion.
+   */
+  public static async resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+    const tokenHash = hashToken(token);
+
+    const rows = await db
+      .select()
+      .from(passwordResetTokens)
+      .where(and(eq(passwordResetTokens.token_hash, tokenHash), eq(passwordResetTokens.is_used, false)))
+      .limit(1);
+
+    const resetRecord = rows[0];
+
+    if (!resetRecord || new Date(resetRecord.expires_at) < new Date()) {
+      throw new BadRequestError('Password reset token is invalid or has expired.');
+    }
+
+    // Mark reset token as consumed
+    await db
+      .update(passwordResetTokens)
+      .set({ is_used: true })
+      .where(eq(passwordResetTokens.id, resetRecord.id));
+
+    // Hash new password
+    const hashedPassword = await hashPassword(newPassword);
+    const now = new Date().toISOString();
+
+    // Update user password
+    await db
+      .update(users)
+      .set({ password_hash: hashedPassword, updated_at: now })
+      .where(eq(users.id, resetRecord.user_id));
+
+    // Invalidate all active refresh tokens for the user
+    await db
+      .update(refreshTokens)
+      .set({ is_revoked: true })
+      .where(eq(refreshTokens.user_id, resetRecord.user_id));
+
+    return {
+      message: 'Password has been successfully updated. You may now log in with your new credentials.',
+    };
+  }
+}

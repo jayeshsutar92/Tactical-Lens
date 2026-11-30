@@ -46,6 +46,10 @@ export const config = {
   embeddingModel: process.env.EMBEDDING_MODEL || 'Xenova/bge-small-en-v1.5',
   embeddingDimension: parseInt(process.env.EMBEDDING_DIMENSION || '384', 10),
   adminSeedSecret: process.env.ADMIN_SEED_SECRET || '',
+  jwtSecret: process.env.JWT_SECRET || 'dev-jwt-secret-tacticallens-access-token-key-32b',
+  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'dev-jwt-refresh-secret-tacticallens-token-key-32b',
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '15m',
+  jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
 } as const;
 
 export type Config = typeof config;
@@ -66,6 +70,12 @@ export function validateProductionConfig(targetEnv = process.env.NODE_ENV): void
     }
     if (!process.env.ADMIN_SEED_SECRET || process.env.ADMIN_SEED_SECRET.trim() === '') {
       missing.push('ADMIN_SEED_SECRET');
+    }
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === '') {
+      missing.push('JWT_SECRET');
+    }
+    if (!process.env.JWT_REFRESH_SECRET || process.env.JWT_REFRESH_SECRET.trim() === '') {
+      missing.push('JWT_REFRESH_SECRET');
     }
 
     if (missing.length > 0) {

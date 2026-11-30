@@ -48,3 +48,29 @@ export const aiComputeLimiter = rateLimit({
     });
   },
 });
+
+/**
+ * Strict rate limiter protecting authentication endpoints against credential stuffing and brute-force attacks:
+ * - POST /api/v1/auth/login
+ * - POST /api/v1/auth/forgot-password
+ *
+ * 5 attempts per 15-minute window per IP.
+ */
+export const authRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 5, // 5 requests per window
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  handler: (_req: Request, res: Response): void => {
+    res.status(429).json({
+      success: false,
+      error: {
+        code: 'AUTH_RATE_LIMIT_EXCEEDED',
+        message: 'Too many authentication attempts from this IP. Please try again after 15 minutes.',
+      },
+      detail: 'Too many authentication attempts from this IP. Please try again after 15 minutes.',
+    });
+  },
+});
+

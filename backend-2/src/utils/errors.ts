@@ -42,3 +42,21 @@ export class AIProviderError extends AppError {
     super(message, statusCode, 'AI_PROVIDER_ERROR', details);
   }
 }
+
+export class UnauthorizedError extends AppError {
+  constructor(message = 'Authentication required', details?: unknown) {
+    super(message, 401, 'UNAUTHORIZED', details);
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = 'Access forbidden', details?: unknown) {
+    super(message, 403, 'FORBIDDEN', details);
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message = 'Resource conflict', details?: unknown) {
+    super(message, 409, 'CONFLICT_ERROR', details);
+  }
+}

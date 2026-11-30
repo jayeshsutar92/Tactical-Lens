@@ -1,0 +1,135 @@
+import type { Request, Response, NextFunction } from 'express';
+import { AuthService } from '../services/authService.js';
+import {
+  clearAuthCookies,
+  setAuthCookies,
+  REFRESH_COOKIE_NAME,
+} from '../utils/cookies.js';
+import type {
+  ForgotPasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+} from '../schemas/auth.js';
+import { UnauthorizedError } from '../utils/errors.js';
+
+export class AuthController {
+  public static async register(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { user, accessToken, refreshToken } = await AuthService.register(
+        req.body as RegisterInput
+      );
+
+      setAuthCookies(res, accessToken, refreshToken);
+
+      res.status(201).json({
+        user,
+        message: 'Account registered successfully.',
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async login(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { user, accessToken, refreshToken } = await AuthService.login(
+        req.body as LoginInput
+      );
+
+      setAuthCookies(res, accessToken, refreshToken);
+
+      res.status(200).json({
+        user,
+        message: 'Login successful.',
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const token =
+        (req.cookies && req.cookies[REFRESH_COOKIE_NAME]) ||
+        (req.body && (req.body as any).refresh_token) ||
+        req.header('x-refresh-token');
+
+      const { user, accessToken, refreshToken } = await AuthService.refreshToken(token);
+
+      setAuthCookies(res, accessToken, refreshToken);
+
+      res.status(200).json({
+        user,
+        message: 'Tokens refreshed successfully.',
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const token =
+        (req.cookies && req.cookies[REFRESH_COOKIE_NAME]) ||
+        (req.body && (req.body as any).refresh_token);
+
+      await AuthService.logout(token);
+      clearAuthCookies(res);
+
+      res.status(200).json({
+        message: 'Successfully logged out.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async forgotPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { email } = req.body as ForgotPasswordInput;
+      const result = await AuthService.forgotPassword(email);
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { token, new_password } = req.body as ResetPasswordInput;
+      const result = await AuthService.resetPassword(token, new_password);
+
+      clearAuthCookies(res);
+
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getMe(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError('User session not found.');
+      }
+
+      res.status(200).json({
+        user: {
+          id: req.user.userId,
+          email: req.user.email,
+          role: req.user.role,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+}

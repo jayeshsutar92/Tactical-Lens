@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { db, scenarios, type ScenarioRecord } from '../db/index.js';
 import type {
   ScenarioCreateInput,
@@ -8,13 +8,16 @@ import type {
   ScenarioSummaryResponse,
   ScenarioUpdateInput,
 } from '../schemas/scenario.js';
-import { EntityNotFoundError } from '../utils/errors.js';
+import { EntityNotFoundError, ForbiddenError } from '../utils/errors.js';
 
 export class ScenarioService {
   /**
-   * Retrieves paginated scenarios summary list with optional filtering.
+   * Retrieves paginated scenarios summary list with optional filtering and user scoping.
    */
-  public static async getScenarios(query: ScenarioQueryInput): Promise<ScenarioSummaryResponse[]> {
+  public static async getScenarios(
+    query: ScenarioQueryInput,
+    userId?: string
+  ): Promise<ScenarioSummaryResponse[]> {
     const { match_phase, is_prepared, skip = 0, limit = 20 } = query;
 
     const conditions = [];
@@ -23,6 +26,21 @@ export class ScenarioService {
     }
     if (is_prepared !== undefined) {
       conditions.push(eq(scenarios.is_prepared, is_prepared));
+      if (is_prepared === false && userId) {
+        conditions.push(or(eq(scenarios.user_id, userId), isNull(scenarios.user_id)));
+      }
+    } else {
+      if (userId) {
+        conditions.push(
+          or(
+            eq(scenarios.is_prepared, true),
+            isNull(scenarios.user_id),
+            eq(scenarios.user_id, userId)
+          )
+        );
+      } else {
+        conditions.push(or(eq(scenarios.is_prepared, true), isNull(scenarios.user_id)));
+      }
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -48,9 +66,9 @@ export class ScenarioService {
   }
 
   /**
-   * Retrieves single scenario details by UUID.
+   * Retrieves single scenario details by UUID with access validation.
    */
-  public static async getScenarioById(id: string): Promise<ScenarioResponse> {
+  public static async getScenarioById(id: string, userId?: string): Promise<ScenarioResponse> {
     const rows = await db
       .select()
       .from(scenarios)
@@ -62,18 +80,26 @@ export class ScenarioService {
       throw new EntityNotFoundError('Scenario', id);
     }
 
+    if (!scenario.is_prepared && scenario.user_id && scenario.user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to view this scenario.');
+    }
+
     return scenario as unknown as ScenarioResponse;
   }
 
   /**
-   * Creates a new custom tactical scenario.
+   * Creates a new custom tactical scenario scoped to user if authenticated.
    */
-  public static async createScenario(input: ScenarioCreateInput): Promise<ScenarioResponse> {
+  public static async createScenario(
+    input: ScenarioCreateInput,
+    userId?: string
+  ): Promise<ScenarioResponse> {
     const now = new Date().toISOString();
     const rows = await db
       .insert(scenarios)
       .values({
         id: crypto.randomUUID(),
+        user_id: userId ?? null,
         title: input.title,
         description: input.description ?? null,
         match_phase: input.match_phase,
@@ -93,20 +119,34 @@ export class ScenarioService {
   }
 
   /**
-   * Updates an existing tactical scenario.
+   * Updates an existing tactical scenario with ownership check.
    */
   public static async updateScenario(
     id: string,
-    input: ScenarioUpdateInput
+    input: ScenarioUpdateInput,
+    userId?: string
   ): Promise<ScenarioResponse> {
     const existing = await db
-      .select({ id: scenarios.id })
+      .select({
+        id: scenarios.id,
+        user_id: scenarios.user_id,
+        is_prepared: scenarios.is_prepared,
+      })
       .from(scenarios)
       .where(eq(scenarios.id, id))
       .limit(1);
 
     if (existing.length === 0) {
       throw new EntityNotFoundError('Scenario', id);
+    }
+
+    const current = existing[0];
+    if (current.is_prepared) {
+      throw new ForbiddenError('Prepared match scenarios are read-only and cannot be modified.');
+    }
+
+    if (current.user_id && userId && current.user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to modify this scenario.');
     }
 
     const updateValues: Record<string, unknown> = {
@@ -132,17 +172,30 @@ export class ScenarioService {
   }
 
   /**
-   * Deletes a scenario by UUID.
+   * Deletes a scenario by UUID with ownership check.
    */
-  public static async deleteScenario(id: string): Promise<void> {
+  public static async deleteScenario(id: string, userId?: string): Promise<void> {
     const existing = await db
-      .select({ id: scenarios.id })
+      .select({
+        id: scenarios.id,
+        user_id: scenarios.user_id,
+        is_prepared: scenarios.is_prepared,
+      })
       .from(scenarios)
       .where(eq(scenarios.id, id))
       .limit(1);
 
     if (existing.length === 0) {
       throw new EntityNotFoundError('Scenario', id);
+    }
+
+    const current = existing[0];
+    if (current.is_prepared) {
+      throw new ForbiddenError('Prepared match scenarios are read-only and cannot be deleted.');
+    }
+
+    if (current.user_id && userId && current.user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to delete this scenario.');
     }
 
     await db.delete(scenarios).where(eq(scenarios.id, id));

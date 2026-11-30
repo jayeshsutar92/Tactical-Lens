@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { config } from './config/env.js';
 import { checkDbConnection, checkSchemaReadiness, closeDb } from './db/index.js';
+import { runMigrations } from './db/migrate.js';
 import { logger } from './utils/logger.js';
 
 async function startServer() {
@@ -11,10 +12,15 @@ async function startServer() {
     logger.info(`Server is listening on http://localhost:${config.port}`);
     logger.info(`API Base URL: http://localhost:${config.port}${config.apiPrefix}`);
 
-    // Verify database connectivity and schema readiness on boot
+    // Verify database connectivity, run migrations, and verify schema readiness on boot
     const dbOk = await checkDbConnection();
     if (dbOk) {
       logger.info('PostgreSQL database connection established successfully.');
+      try {
+        await runMigrations();
+      } catch (migErr) {
+        logger.error('Failed to run database migrations:', migErr);
+      }
       const schemaOk = await checkSchemaReadiness();
       if (schemaOk) {
         logger.info('Database schema readiness confirmed: table public.scenarios exists.');
