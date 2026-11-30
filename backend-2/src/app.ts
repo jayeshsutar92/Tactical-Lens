@@ -1,5 +1,6 @@
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
+import helmet from 'helmet';
 import { config } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/logging.js';
@@ -9,7 +10,10 @@ import { apiV1Router } from './routes/index.js';
 export function createApp(): Express {
   const app = express();
 
-  // 1. CORS Configuration
+  // 1. HTTP Security Headers
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
+  // 2. CORS Configuration
   app.use(
     cors({
       origin: (origin, callback) => {

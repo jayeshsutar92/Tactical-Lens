@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { KnowledgeService } from '../services/knowledgeService.js';
-import type { KnowledgeDocumentCreate } from '../schemas/knowledge.js';
+import type { KnowledgeDocumentCreate, KnowledgeQuery } from '../schemas/knowledge.js';
 import { EntityNotFoundError } from '../utils/errors.js';
 
 export class KnowledgeController {
@@ -15,16 +15,13 @@ export class KnowledgeController {
 
   public static async listDocuments(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const topic = req.query.topic as string | undefined;
-      const category = req.query.category as string | undefined;
-      const skip = req.query.skip ? parseInt(req.query.skip as string, 10) : 0;
-      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
+      const query = req.query as unknown as KnowledgeQuery;
 
       const docs = await KnowledgeService.getKnowledgeDocuments(undefined, {
-        topic,
-        category,
-        skip,
-        limit,
+        topic: query.topic,
+        category: query.category,
+        skip: query.skip,
+        limit: query.limit,
       });
       res.status(200).json(docs);
     } catch (err) {
