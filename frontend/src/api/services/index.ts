@@ -1,3 +1,4 @@
+export * from './auth.ts'
 export * from './health.ts'
 export * from './scenarios.ts'
 export * from './analysis.ts'

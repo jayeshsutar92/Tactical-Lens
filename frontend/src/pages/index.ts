@@ -1,3 +1,4 @@
+export * from './auth/index.ts'
 export * from './dashboard/index.ts'
 export * from './scenarios/index.ts'
 export * from './analysis/index.ts'

@@ -6,6 +6,7 @@ import {
   Compass,
   Cpu,
   Database,
+  LogIn,
   Move,
   Play,
   PlusCircle,
@@ -14,9 +15,11 @@ import {
   ShieldAlert,
   Sparkles,
   Target,
+  UserPlus,
   Zap,
 } from 'lucide-react'
 import { TacticalPitch } from '../../components/pitch/TacticalPitch.tsx'
+import { useAuth } from '../../hooks/useAuth.ts'
 import type { TeamTacticalSetup, BallPosition } from '../../types/scenario.ts'
 import type { SpatialMetrics } from '../../types/analysis.ts'
 import '../../styles/landing.css'
@@ -186,6 +189,8 @@ const USER_REVIEWS = [
 ]
 
 export const LandingPage: FC = () => {
+  const { isAuthenticated } = useAuth()
+
   return (
     <div className="tl-landing">
       {/* Glow Backdrop */}
@@ -229,12 +234,27 @@ export const LandingPage: FC = () => {
             </nav>
 
             <div className="tl-nav-actions">
-              <Link to="/dashboard" className="pl-btn pl-btn-secondary pl-btn-sm">
-                Dashboard
-              </Link>
-              <Link to="/builder" className="pl-btn pl-btn-primary pl-btn-sm">
-                Scenario Builder
-              </Link>
+              {isAuthenticated ? (
+                <>
+                  <Link to="/dashboard" className="pl-btn pl-btn-secondary pl-btn-sm">
+                    Dashboard
+                  </Link>
+                  <Link to="/builder" className="pl-btn pl-btn-primary pl-btn-sm">
+                    Scenario Builder
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link to="/login" className="pl-btn pl-btn-secondary pl-btn-sm">
+                    <LogIn size={14} />
+                    <span>Sign In</span>
+                  </Link>
+                  <Link to="/register" className="pl-btn pl-btn-primary pl-btn-sm">
+                    <UserPlus size={14} />
+                    <span>Get Started</span>
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -2,10 +2,13 @@ import { type FC } from 'react'
 import { Outlet } from 'react-router-dom'
 import { AppHeader } from '../components/navigation/AppHeader.tsx'
 import { AppSidebar } from '../components/navigation/AppSidebar.tsx'
+import { useAuth } from '../hooks/useAuth.ts'
 
 export const AppLayout: FC = () => {
+  const { user } = useAuth()
+
   return (
-    <div className="pl-app-shell">
+    <div key={user?.id ?? 'anonymous'} className="pl-app-shell">
       <AppSidebar />
       <div className="pl-main-wrapper">
         <AppHeader />

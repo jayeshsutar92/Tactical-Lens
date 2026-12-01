@@ -1,4 +1,5 @@
 import type { ApiError } from '../types/api.ts'
+import type { AuthUser } from '../types/auth.ts'
 
 export class ApiClientError extends Error implements ApiError {
   status: number
@@ -18,9 +19,19 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   params?: Record<string, string | number | boolean | undefined | null>
   timeoutMs?: number
   body?: BodyInit | null
+  skipAuthRefresh?: boolean
 }
 
 const DEFAULT_BASE_URL = 'http://localhost:8000/api/v1'
+
+const AUTH_NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+]
 
 export const getBaseUrl = (): string => {
   const envUrl = import.meta.env.VITE_API_BASE_URL as string | undefined
@@ -43,9 +54,85 @@ export const getBaseUrl = (): string => {
 
 export class ApiClient {
   private baseUrl: string
+  private refreshPromise: Promise<boolean> | null = null
+  private sessionExpiredListeners = new Set<() => void>()
+  private tokenRefreshedListeners = new Set<(user: AuthUser) => void>()
 
   constructor(baseUrl?: string) {
     this.baseUrl = baseUrl || getBaseUrl()
+  }
+
+  onSessionExpired(listener: () => void): () => void {
+    this.sessionExpiredListeners.add(listener)
+    return () => {
+      this.sessionExpiredListeners.delete(listener)
+    }
+  }
+
+  onTokenRefreshed(listener: (user: AuthUser) => void): () => void {
+    this.tokenRefreshedListeners.add(listener)
+    return () => {
+      this.tokenRefreshedListeners.delete(listener)
+    }
+  }
+
+  private notifySessionExpired(): void {
+    this.sessionExpiredListeners.forEach((listener) => listener())
+  }
+
+  private notifyTokenRefreshed(user: AuthUser): void {
+    this.tokenRefreshedListeners.forEach((listener) => listener(user))
+  }
+
+  private shouldAttemptRefresh(path: string, skipAuthRefresh?: boolean, isRetry?: boolean): boolean {
+    if (skipAuthRefresh || isRetry) return false
+    const cleanPath = path.startsWith('/') ? path : `/${path}`
+    return !AUTH_NO_REFRESH_PATHS.some((authPath) => cleanPath.startsWith(authPath))
+  }
+
+  private async performRefresh(): Promise<boolean> {
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 15000)
+
+    try {
+      const response = await fetch(this.buildUrl('/auth/refresh'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      })
+
+      clearTimeout(timeoutId)
+
+      if (!response.ok) {
+        return false
+      }
+
+      const contentType = response.headers.get('content-type')
+      if (contentType && contentType.includes('application/json')) {
+        const data = (await response.json()) as { user?: AuthUser }
+        if (data?.user) {
+          this.notifyTokenRefreshed(data.user)
+        }
+      }
+
+      return true
+    } catch {
+      clearTimeout(timeoutId)
+      return false
+    }
+  }
+
+  private attemptTokenRefresh(): Promise<boolean> {
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.performRefresh().finally(() => {
+        this.refreshPromise = null
+      })
+    }
+    return this.refreshPromise
   }
 
   private buildUrl(path: string, params?: Record<string, string | number | boolean | undefined | null>): string {
@@ -65,8 +152,8 @@ export class ApiClient {
     return url.toString()
   }
 
-  async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { params, timeoutMs = 25000, headers = {}, ...rest } = options
+  async request<T>(path: string, options: RequestOptions = {}, isRetry = false): Promise<T> {
+    const { params, timeoutMs = 25000, headers = {}, skipAuthRefresh = false, ...rest } = options
 
     const url = this.buildUrl(path, params)
     const controller = new AbortController()
@@ -81,11 +168,24 @@ export class ApiClient {
     try {
       const response = await fetch(url, {
         ...rest,
+        credentials: 'include',
         headers: mergedHeaders,
         signal: controller.signal,
       })
 
       clearTimeout(timeoutId)
+
+      // Handle 401 Unauthorized with single-flight silent refresh before failing
+      if (response.status === 401 && this.shouldAttemptRefresh(path, skipAuthRefresh, isRetry)) {
+        const refreshed = await this.attemptTokenRefresh()
+        if (refreshed) {
+          return this.request<T>(path, options, true)
+        }
+        // Only notify session expiration for non-bootstrap calls; AuthContext ignores during boot
+        if (!path.startsWith('/auth/me')) {
+          this.notifySessionExpired()
+        }
+      }
 
       // Handle 204 No Content
       if (response.status === 204) {
@@ -162,6 +262,14 @@ export class ApiClient {
     return this.request<T>(path, {
       ...options,
       method: 'PUT',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  }
+
+  patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    return this.request<T>(path, {
+      ...options,
+      method: 'PATCH',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   }
