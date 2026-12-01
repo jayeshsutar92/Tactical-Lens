@@ -13,14 +13,21 @@ import type {
   ConversationMessage,
   FullTacticalAnalysisReport,
 } from '../schemas/analysis.js';
-import { EntityNotFoundError } from '../utils/errors.js';
+import { EntityNotFoundError, ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 
 export class AnalysisService {
   /**
    * Executes tactical analysis on a match scenario using the sequential AI/RAG orchestrator,
    * with automatic fallback to the deterministic engine if AI providers are unreachable or fail validation.
    */
-  public static async createAnalysis(request: AnalysisCreateRequest): Promise<AnalysisResponse> {
+  public static async createAnalysis(
+    request: AnalysisCreateRequest,
+    userId?: string
+  ): Promise<AnalysisResponse> {
+    if (!userId) {
+      throw new UnauthorizedError('Authentication required to run tactical analysis.');
+    }
+
     const scenarioRows = await db
       .select()
       .from(scenarios)
@@ -30,6 +37,10 @@ export class AnalysisService {
     const scenario = scenarioRows[0];
     if (!scenario) {
       throw new EntityNotFoundError('Scenario', request.scenario_id);
+    }
+
+    if (scenario.user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to analyze this scenario.');
     }
 
     const scenarioData: Record<string, unknown> = {
@@ -122,8 +133,13 @@ export class AnalysisService {
    */
   public static async createFollowUp(
     analysisId: string,
-    request: AnalysisFollowUpRequest
+    request: AnalysisFollowUpRequest,
+    userId?: string
   ): Promise<AnalysisFollowUpResponse> {
+    if (!userId) {
+      throw new UnauthorizedError('Authentication required to submit follow-up questions.');
+    }
+
     const analysisRows = await db
       .select()
       .from(analyses)
@@ -144,6 +160,10 @@ export class AnalysisService {
     const scenario = scenarioRows[0];
     if (!scenario) {
       throw new EntityNotFoundError('Scenario', analysis.scenario_id);
+    }
+
+    if (scenario.user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to access this analysis session.');
     }
 
     const scenarioData: Record<string, unknown> = {
@@ -229,12 +249,23 @@ export class AnalysisService {
   }
 
   /**
-   * Retrieves a paginated list of past analyses with scenario titles.
+   * Retrieves a paginated list of past analyses strictly scoped to the authenticated user.
    */
-  public static async getAnalyses(query: AnalysisQueryInput): Promise<AnalysisResponse[]> {
+  public static async getAnalyses(
+    query: AnalysisQueryInput,
+    userId?: string
+  ): Promise<AnalysisResponse[]> {
+    if (!userId) {
+      throw new UnauthorizedError('Authentication required to list analyses.');
+    }
+
     const { scenario_id, skip = 0, limit = 20 } = query;
 
-    const condition = scenario_id ? eq(analyses.scenario_id, scenario_id) : undefined;
+    const conditions = [eq(scenarios.user_id, userId)];
+    if (scenario_id) {
+      conditions.push(eq(analyses.scenario_id, scenario_id));
+    }
+    const condition = and(...conditions);
 
     const rows = await db
       .select({
@@ -249,7 +280,7 @@ export class AnalysisService {
         updated_at: analyses.updated_at,
       })
       .from(analyses)
-      .leftJoin(scenarios, eq(analyses.scenario_id, scenarios.id))
+      .innerJoin(scenarios, eq(analyses.scenario_id, scenarios.id))
       .where(condition)
       .orderBy(desc(analyses.created_at))
       .offset(skip)
@@ -274,13 +305,18 @@ export class AnalysisService {
   }
 
   /**
-   * Retrieves a single analysis with complete conversation history turns.
+   * Retrieves a single analysis with complete conversation history turns (owner-only).
    */
-  public static async getAnalysisById(id: string): Promise<AnalysisDetailResponse> {
+  public static async getAnalysisById(id: string, userId?: string): Promise<AnalysisDetailResponse> {
+    if (!userId) {
+      throw new UnauthorizedError('Authentication required to view analyses.');
+    }
+
     const rows = await db
       .select({
         id: analyses.id,
         scenario_id: analyses.scenario_id,
+        scenario_user_id: scenarios.user_id,
         scenario_title: scenarios.title,
         status: analyses.status,
         tactical_summary: analyses.tactical_summary,
@@ -297,6 +333,10 @@ export class AnalysisService {
     const record = rows[0];
     if (!record) {
       throw new EntityNotFoundError('Analysis', id);
+    }
+
+    if (record.scenario_user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to view this analysis.');
     }
 
     // Retrieve conversation messages for this analysis session
@@ -331,25 +371,38 @@ export class AnalysisService {
   }
 
   /**
-   * Retrieves lightweight status for a given analysis ID.
+   * Retrieves lightweight status for a given analysis ID (owner-only).
    */
-  public static async getAnalysisStatus(id: string): Promise<AnalysisStatusResponse> {
+  public static async getAnalysisStatus(
+    id: string,
+    userId?: string
+  ): Promise<AnalysisStatusResponse> {
+    if (!userId) {
+      throw new UnauthorizedError('Authentication required to check analysis status.');
+    }
+
     const rows = await db
       .select({
         id: analyses.id,
         scenario_id: analyses.scenario_id,
+        scenario_user_id: scenarios.user_id,
         status: analyses.status,
         metrics: analyses.metrics,
         created_at: analyses.created_at,
         updated_at: analyses.updated_at,
       })
       .from(analyses)
+      .leftJoin(scenarios, eq(analyses.scenario_id, scenarios.id))
       .where(eq(analyses.id, id))
       .limit(1);
 
     const record = rows[0];
     if (!record) {
       throw new EntityNotFoundError('Analysis', id);
+    }
+
+    if (record.scenario_user_id !== userId) {
+      throw new ForbiddenError('You do not have permission to view this analysis.');
     }
 
     const metrics = (record.metrics as Record<string, unknown>) || {};

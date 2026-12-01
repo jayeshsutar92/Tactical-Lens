@@ -476,9 +476,40 @@ describe('Authentication & Authorization Integration Suite', () => {
   });
 
   // =========================================================================
-  // 8. DATA ISOLATION: USER-SCOPED SCENARIOS
+  // 8. DATA ISOLATION & 3-STARTER-SCENARIO ONBOARDING
   // =========================================================================
-  describe('Data Isolation: User-Scoped Scenario Access', () => {
+  describe('Data Isolation & 3-Starter-Scenario Onboarding', () => {
+    it('rejects unauthenticated requests to /api/v1/scenarios and /api/v1/analysis with 401', async () => {
+      const scenRes = await fetch(`${baseUrl}/api/v1/scenarios`);
+      expect(scenRes.status).toBe(401);
+
+      const analRes = await fetch(`${baseUrl}/api/v1/analysis`);
+      expect(analRes.status).toBe(401);
+    });
+
+    it('seeds strictly 3 starter scenarios for newly registered User A without exposing Admin Parker library', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+        headers: {
+          Authorization: `Bearer ${userATokens.accessToken}`,
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const list = (await res.json()) as Array<{ id: string; title: string; is_prepared: boolean }>;
+
+      expect(Array.isArray(list)).toBe(true);
+      expect(list.length).toBe(3);
+
+      const titles = list.map((s) => s.title);
+      expect(titles).toContain('4-3-3 High Press Trap vs Goal Kick Build-Up');
+      expect(titles).toContain('3-2 Rest Defense & Immediate Counter-Press (5-Second Rule)');
+      expect(titles).toContain('4-4-2 Compact Mid-Block with Touchline Pressing Net');
+
+      // Must NEVER include Admin Parker's pre-built library
+      expect(titles).not.toContain("Behind Luis Enrique's 4-3-3");
+      expect(titles).not.toContain('Inter VS Barcelona 2010');
+    });
+
     it('attaches user_id to scenario when created by authenticated User A', async () => {
       const scenarioPayload = {
         title: 'User A Custom Pressing Scenario',
@@ -519,6 +550,31 @@ describe('Authentication & Authorization Integration Suite', () => {
       userAScenarioId = data.id;
     });
 
+    it('hides User A custom scenario from User B scenario list', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+        headers: {
+          Authorization: `Bearer ${userBTokens.accessToken}`,
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const list = (await res.json()) as Array<{ id: string; title: string }>;
+      expect(list.length).toBe(3); // Only User B's 3 starter scenarios
+      expect(list.some((s) => s.id === userAScenarioId)).toBe(false);
+    });
+
+    it('forbids User B from viewing User A scenario by ID with 403 Forbidden', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
+        headers: {
+          Authorization: `Bearer ${userBTokens.accessToken}`,
+        },
+      });
+
+      expect(res.status).toBe(403);
+      const data = await res.json();
+      expect(data.error.code).toBe('FORBIDDEN');
+    });
+
     it('allows User A to update their own scenario', async () => {
       const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
         method: 'PATCH',
@@ -552,6 +608,23 @@ describe('Authentication & Authorization Integration Suite', () => {
       const data = await res.json();
       expect(data.error.code).toBe('FORBIDDEN');
       expect(data.error.message).toContain('permission');
+    });
+
+    it('forbids User B from analyzing User A scenario with 403 Forbidden', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/analysis`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userBTokens.accessToken}`,
+        },
+        body: JSON.stringify({
+          scenario_id: userAScenarioId,
+        }),
+      });
+
+      expect(res.status).toBe(403);
+      const data = await res.json();
+      expect(data.error.code).toBe('FORBIDDEN');
     });
 
     it('forbids User B from deleting User A scenario with 403 Forbidden', async () => {

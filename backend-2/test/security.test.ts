@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { globalApiLimiter, aiComputeLimiter } from '../src/middleware/rateLimiters.js';
 import { errorHandler } from '../src/middleware/errorHandler.js';
 import { validateProductionConfig } from '../src/config/env.js';
+import { generateAccessToken } from '../src/utils/auth.js';
 import express from 'express';
 
 describe('Security Controls: Helmet HTTP Security Headers', () => {
@@ -207,8 +208,15 @@ describe('Security Controls: Admin Guard on Knowledge Seeding', () => {
 describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
   let server: Server;
   let baseUrl: string;
+  let testToken: string;
 
   beforeAll(async () => {
+    testToken = generateAccessToken({
+      userId: '22222222-2222-2222-2222-222222222222',
+      email: 'security-test@tacticallens.io',
+      role: 'user',
+    });
+
     const app = createApp();
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
@@ -230,7 +238,10 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
   it('rejects request with unexpected fields on POST /api/v1/scenarios', async () => {
     const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${testToken}`,
+      },
       body: JSON.stringify({
         title: 'Valid Scenario Title',
         match_phase: 'high_press',
@@ -248,7 +259,10 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
   it('rejects empty payload on PATCH /api/v1/scenarios/:id with 422', async () => {
     const res = await fetch(`${baseUrl}/api/v1/scenarios/11111111-1111-1111-1111-111111111111`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${testToken}`,
+      },
       body: JSON.stringify({}),
     });
 
@@ -261,7 +275,10 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
   it('rejects unexpected fields on POST /api/v1/analysis with 422', async () => {
     const res = await fetch(`${baseUrl}/api/v1/analysis`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${testToken}`,
+      },
       body: JSON.stringify({
         scenario_id: '11111111-1111-1111-1111-111111111111',
         rogue_property: 'not_allowed',

@@ -1,6 +1,14 @@
 import crypto from 'crypto';
 import { and, eq } from 'drizzle-orm';
-import { db, users, refreshTokens, passwordResetTokens, type UserRecord } from '../db/index.js';
+import {
+  db,
+  users,
+  refreshTokens,
+  passwordResetTokens,
+  scenarios,
+  type UserRecord,
+} from '../db/index.js';
+import { buildStarterScenariosForUser } from '../db/starterScenarios.js';
 import {
   dummyVerify,
   generateAccessToken,
@@ -54,37 +62,45 @@ export class AuthService {
     const userId = crypto.randomUUID();
     const now = new Date().toISOString();
 
-    const [newUser] = await db
-      .insert(users)
-      .values({
-        id: userId,
-        email: input.email,
-        password_hash: hashedPassword,
-        name: input.name,
-        role: 'user',
-        is_active: true,
-        created_at: now,
-        updated_at: now,
-      })
-      .returning();
-
     const accessToken = generateAccessToken({
-      userId: newUser.id,
-      email: newUser.email,
-      role: newUser.role,
+      userId,
+      email: input.email,
+      role: 'user',
     });
 
-    const rawRefreshToken = generateRefreshToken({ userId: newUser.id });
+    const rawRefreshToken = generateRefreshToken({ userId });
     const tokenHash = hashToken(rawRefreshToken);
     const refreshExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    await db.insert(refreshTokens).values({
-      id: crypto.randomUUID(),
-      user_id: newUser.id,
-      token_hash: tokenHash,
-      expires_at: refreshExpiry,
-      is_revoked: false,
-      created_at: now,
+    const newUser = await db.transaction(async (tx) => {
+      const [insertedUser] = await tx
+        .insert(users)
+        .values({
+          id: userId,
+          email: input.email,
+          password_hash: hashedPassword,
+          name: input.name,
+          role: 'user',
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        })
+        .returning();
+
+      // Seed strictly the 3 core starter example scenarios scoped to this new user
+      const starterScenarios = buildStarterScenariosForUser(insertedUser.id, now);
+      await tx.insert(scenarios).values(starterScenarios);
+
+      await tx.insert(refreshTokens).values({
+        id: crypto.randomUUID(),
+        user_id: insertedUser.id,
+        token_hash: tokenHash,
+        expires_at: refreshExpiry,
+        is_revoked: false,
+        created_at: now,
+      });
+
+      return insertedUser;
     });
 
     return {

@@ -12,7 +12,8 @@
     "test:api": "node scripts/test-api.js",
     "start": "node dist/server.js",
     "serve": "tsx src/server.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "assign:prebuilt": "tsx src/scripts/assignPrebuiltScenarios.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
