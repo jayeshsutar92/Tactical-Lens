@@ -1,21 +1,14 @@
-import { type FC, useState } from 'react'
+import { type FC } from 'react'
 import { Outlet } from 'react-router-dom'
 import { AppHeader } from '../components/navigation/AppHeader.tsx'
 import { useAuth } from '../hooks/useAuth.ts'
 
 export const AppLayout: FC = () => {
   const { user } = useAuth()
-  const [isNavCollapsed, setIsNavCollapsed] = useState(false)
 
   return (
-    <div
-      key={user?.id ?? 'anonymous'}
-      className={`pl-app-shell${isNavCollapsed ? ' is-nav-collapsed' : ''}`}
-    >
-      <AppHeader
-        isNavCollapsed={isNavCollapsed}
-        onToggleNav={() => setIsNavCollapsed((prev) => !prev)}
-      />
+    <div key={user?.id ?? 'anonymous'} className="pl-app-shell">
+      <AppHeader />
       <div className="pl-main-wrapper">
         <main className="pl-content">
           <Outlet />

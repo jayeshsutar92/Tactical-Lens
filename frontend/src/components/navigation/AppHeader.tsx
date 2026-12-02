@@ -1,13 +1,12 @@
 import { type FC, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
-  ChevronDown,
   Compass,
   History,
   LayoutDashboard,
   LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   PlusCircle,
   ShieldAlert,
   Sparkles,
@@ -21,19 +20,19 @@ import { StatusIndicator } from '../common/StatusIndicator.tsx'
 import { useAuth } from '../../hooks/useAuth.ts'
 import { useHealthCheck } from '../../hooks/useHealthCheck.ts'
 
-interface HeaderNavItem {
+interface DrawerNavItem {
   to: string
   label: string
   icon: typeof LayoutDashboard
   badge?: string
 }
 
-const NAV_ITEMS: HeaderNavItem[] = [
+const DRAWER_NAV_ITEMS: DrawerNavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/scenarios', label: 'Match Scenarios', icon: Compass },
+  { to: '/scenarios', label: 'Match Session', icon: Compass },
   { to: '/builder', label: 'Scenario Builder', icon: PlusCircle },
-  { to: '/analysis', label: 'Tactical Analysis', icon: Zap, badge: 'AI' },
-  { to: '/history', label: 'Analysis History', icon: History },
+  { to: '/analysis', label: 'AI Analysis', icon: Zap, badge: 'AI' },
+  { to: '/history', label: 'History of analysis', icon: History },
 ]
 
 function getDisplayName(name: string | undefined, email: string): string {
@@ -50,35 +49,33 @@ function getInitials(displayName: string): string {
   return displayName.slice(0, 2).toUpperCase()
 }
 
-export interface AppHeaderProps {
-  isNavCollapsed?: boolean
-  onToggleNav?: () => void
-}
-
-export const AppHeader: FC<AppHeaderProps> = ({ isNavCollapsed, onToggleNav }) => {
+export const AppHeader: FC = () => {
   const { isHealthy, isChecking } = useHealthCheck(20000)
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
-  const [internalNavCollapsed, setInternalNavCollapsed] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-
-  const navCollapsed = isNavCollapsed ?? internalNavCollapsed
-  const handleToggleNav = onToggleNav ?? (() => setInternalNavCollapsed((prev) => !prev))
+  const drawerRef = useRef<HTMLElement>(null)
+  const toggleBtnRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false)
+      const target = event.target as Node
+      if (
+        drawerRef.current &&
+        !drawerRef.current.contains(target) &&
+        toggleBtnRef.current &&
+        !toggleBtnRef.current.contains(target)
+      ) {
+        setDrawerOpen(false)
       }
     }
 
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setMenuOpen(false)
+        setDrawerOpen(false)
       }
     }
 
@@ -106,7 +103,7 @@ export const AppHeader: FC<AppHeaderProps> = ({ isNavCollapsed, onToggleNav }) =
     setIsLoggingOut(true)
     try {
       await logout()
-      setMenuOpen(false)
+      setDrawerOpen(false)
       navigate('/login', { replace: true })
     } finally {
       setIsLoggingOut(false)
@@ -115,102 +112,38 @@ export const AppHeader: FC<AppHeaderProps> = ({ isNavCollapsed, onToggleNav }) =
 
   return (
     <>
-      <header className={`pl-header${navCollapsed ? ' is-nav-collapsed' : ''}`}>
-        <div className="pl-header-left">
-          <Link to="/" className="pl-header-brand" title="TacticalLens Home">
-            <div
+      <header className="pl-header">
+        <Link to="/" className="pl-header-brand" title="TacticalLens Home">
+          <div
+            style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: 'var(--radius-md)',
+              background: 'linear-gradient(135deg, var(--color-pitch), var(--color-pitch-dark))',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 0 12px var(--color-pitch-glow)',
+              color: 'var(--text-inverse)',
+              flexShrink: 0,
+            }}
+          >
+            <ShieldAlert size={17} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
+            <span
               style={{
-                width: navCollapsed ? '30px' : '34px',
-                height: navCollapsed ? '30px' : '34px',
-                borderRadius: 'var(--radius-md)',
-                background: 'linear-gradient(135deg, var(--color-pitch), var(--color-pitch-dark))',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 0 12px var(--color-pitch-glow)',
-                color: 'var(--text-inverse)',
-                flexShrink: 0,
-                transition: 'width 240ms ease, height 240ms ease',
+                fontSize: '1.025rem',
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                color: 'var(--text-primary)',
               }}
             >
-              <ShieldAlert size={navCollapsed ? 16 : 18} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
-              <span
-                style={{
-                  fontSize: navCollapsed ? '0.975rem' : '1.05rem',
-                  fontWeight: 700,
-                  letterSpacing: '-0.02em',
-                  color: 'var(--text-primary)',
-                  transition: 'font-size 240ms ease',
-                }}
-              >
-                Tactical<span style={{ color: 'var(--color-pitch-light)' }}>Lens</span>
-              </span>
-              <span className="pl-header-brand-sub">
-                Football AI
-              </span>
-            </div>
-          </Link>
-
-          <button
-            type="button"
-            className={`pl-header-collapse-btn${navCollapsed ? ' is-collapsed' : ''}`}
-            onClick={handleToggleNav}
-            aria-expanded={!navCollapsed}
-            aria-controls="workspace-header-nav"
-            aria-label={navCollapsed ? 'Show navigation links' : 'Collapse navigation links'}
-            title={
-              navCollapsed
-                ? 'Expand navigation bar'
-                : 'Collapse navigation links to free up vertical pitch space'
-            }
-          >
-            {navCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-          </button>
-
-          <div
-            className={`pl-header-nav-wrapper${navCollapsed ? ' is-collapsed' : ''}`}
-            aria-hidden={navCollapsed}
-          >
-            <nav
-              id="workspace-header-nav"
-              className="pl-header-nav"
-              aria-label="Workspace Navigation"
-            >
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    tabIndex={navCollapsed ? -1 : undefined}
-                    className={({ isActive }) =>
-                      `pl-header-nav-link${isActive ? ' active' : ''}`
-                    }
-                  >
-                    <Icon size={15} />
-                    <span>{item.label}</span>
-                    {item.badge && (
-                      <span
-                        style={{
-                          fontSize: '0.625rem',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: 'var(--radius-full)',
-                          backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                          color: 'var(--color-pitch-light)',
-                        }}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </NavLink>
-                )
-              })}
-            </nav>
+              Tactical<span style={{ color: 'var(--color-pitch-light)' }}>Lens</span>
+            </span>
+            <span className="pl-header-brand-sub">Football AI</span>
           </div>
-        </div>
+        </Link>
 
         <div className="pl-header-right">
           <div className="pl-header-badge-desktop">
@@ -235,221 +168,210 @@ export const AppHeader: FC<AppHeaderProps> = ({ isNavCollapsed, onToggleNav }) =
             <span>Groq AI</span>
           </div>
 
-          {user && (
-            <div ref={menuRef} style={{ position: 'relative' }}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
-                aria-expanded={menuOpen}
-                aria-haspopup="menu"
+          <button
+            ref={toggleBtnRef}
+            type="button"
+            className={`pl-header-menu-toggle${drawerOpen ? ' is-open' : ''}`}
+            onClick={() => setDrawerOpen((prev) => !prev)}
+            aria-expanded={drawerOpen}
+            aria-controls="workspace-right-drawer"
+            aria-label={drawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            title={drawerOpen ? 'Close navigation panel' : 'Open navigation panel'}
+          >
+            {drawerOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
+          </button>
+        </div>
+      </header>
+
+      <div
+        className={`pl-right-drawer-backdrop${drawerOpen ? ' is-open' : ''}`}
+        onClick={() => setDrawerOpen(false)}
+        aria-hidden="true"
+      />
+
+      <aside
+        id="workspace-right-drawer"
+        ref={drawerRef}
+        className={`pl-right-drawer${drawerOpen ? ' is-open' : ''}`}
+        aria-hidden={!drawerOpen}
+        aria-label="Workspace Menu"
+      >
+        {/* 1. Profile Name & Account Menu */}
+        {user && (
+          <div className="pl-drawer-profile-card">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <span
                 style={{
-                  display: 'flex',
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '9999px',
+                  background: 'linear-gradient(135deg, var(--color-pitch), var(--color-tactical))',
+                  color: 'var(--text-inverse)',
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '8px',
-                  padding: '4px 10px 4px 5px',
-                  backgroundColor: menuOpen ? 'var(--bg-hover)' : 'var(--bg-elevated)',
-                  border: '1px solid var(--border-default)',
-                  borderRadius: 'var(--radius-full)',
-                  color: 'var(--text-primary)',
-                  cursor: 'pointer',
-                  fontSize: '0.8125rem',
-                  fontFamily: 'var(--font-sans)',
-                  transition: 'all var(--transition-fast)',
+                  justifyContent: 'center',
+                  flexShrink: 0,
                 }}
-                title={user.email}
               >
-                <span
+                {initials}
+              </span>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
                   style={{
-                    width: '26px',
-                    height: '26px',
-                    borderRadius: '9999px',
-                    background: 'linear-gradient(135deg, var(--color-pitch), var(--color-tactical))',
-                    color: 'var(--text-inverse)',
-                    fontWeight: 700,
-                    fontSize: '0.7rem',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {initials}
-                </span>
-                <span
-                  style={{
-                    maxWidth: '130px',
+                    fontSize: '0.9rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    fontWeight: 500,
                   }}
                 >
                   {displayName}
-                </span>
-                <ChevronDown
-                  size={14}
-                  color="var(--text-muted)"
-                  style={{
-                    transform: menuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                    transition: 'transform var(--transition-fast)',
-                  }}
-                />
-              </button>
-
-              {menuOpen && (
+                </div>
                 <div
-                  role="menu"
                   style={{
-                    position: 'absolute',
-                    right: 0,
-                    top: 'calc(100% + 8px)',
-                    width: '250px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-strong)',
-                    borderRadius: 'var(--radius-lg)',
-                    boxShadow: 'var(--shadow-lg)',
-                    padding: '8px',
-                    zIndex: 50,
-                    animation: 'modalEnter 140ms ease-out forwards',
+                    fontSize: '0.75rem',
+                    color: 'var(--text-muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  <div
-                    style={{
-                      padding: '8px 10px 10px',
-                      borderBottom: '1px solid var(--border-subtle)',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontSize: '0.875rem',
-                        fontWeight: 600,
-                        color: 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {displayName}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.75rem',
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        marginTop: '2px',
-                      }}
-                    >
-                      {user.email}
-                    </div>
-                    {user.favorite_club && (
-                      <div
-                        style={{
-                          fontSize: '0.7rem',
-                          color: 'var(--text-secondary)',
-                          marginTop: '4px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        Club: {user.favorite_club}
-                      </div>
-                    )}
-                    <div
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        marginTop: '8px',
-                        padding: '2px 8px',
-                        borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                        color: 'var(--color-pitch-light)',
-                        fontSize: '0.6875rem',
-                        fontWeight: 600,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                      }}
-                    >
-                      <UserCheck size={11} />
-                      <span>{user.preferred_role || user.role}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      setProfileOpen(true)
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '9px 10px',
-                      borderRadius: 'var(--radius-md)',
-                      border: 'none',
-                      backgroundColor: 'transparent',
-                      color: 'var(--text-primary)',
-                      fontSize: '0.8125rem',
-                      fontWeight: 500,
-                      fontFamily: 'var(--font-sans)',
-                      cursor: 'pointer',
-                      transition: 'background-color var(--transition-fast)',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'var(--bg-hover)'
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent'
-                    }}
-                  >
-                    <User size={15} color="var(--color-pitch-light)" />
-                    <span>My Profile / Account Details</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => void handleLogout()}
-                    disabled={isLoggingOut}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '9px 10px',
-                      borderRadius: 'var(--radius-md)',
-                      border: 'none',
-                      backgroundColor: 'transparent',
-                      color: '#f87171',
-                      fontSize: '0.8125rem',
-                      fontWeight: 500,
-                      fontFamily: 'var(--font-sans)',
-                      cursor: isLoggingOut ? 'not-allowed' : 'pointer',
-                      transition: 'background-color var(--transition-fast)',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.12)'
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent'
-                    }}
-                  >
-                    {isLoggingOut ? <LoadingSpinner size="sm" /> : <LogOut size={15} />}
-                    <span>{isLoggingOut ? 'Signing out...' : 'Sign Out'}</span>
-                  </button>
+                  {user.email}
                 </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '2px 8px',
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                  color: 'var(--color-pitch-light)',
+                  fontSize: '0.6875rem',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                <UserCheck size={11} />
+                <span>{user.preferred_role || user.role}</span>
+              </span>
+              {user.favorite_club && (
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    color: 'var(--text-secondary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    maxWidth: '150px',
+                  }}
+                >
+                  {user.favorite_club}
+                </span>
               )}
             </div>
-          )}
-        </div>
-      </header>
+
+            <div className="pl-drawer-profile-actions">
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false)
+                  setProfileOpen(true)
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  padding: '7px 10px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border-default)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.75rem',
+                  fontWeight: 500,
+                  fontFamily: 'var(--font-sans)',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)',
+                }}
+              >
+                <User size={13} color="var(--color-pitch-light)" />
+                <span>My Profile</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => void handleLogout()}
+                disabled={isLoggingOut}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  padding: '7px 10px',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                  backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                  color: '#f87171',
+                  fontSize: '0.75rem',
+                  fontWeight: 500,
+                  fontFamily: 'var(--font-sans)',
+                  cursor: isLoggingOut ? 'not-allowed' : 'pointer',
+                  transition: 'all var(--transition-fast)',
+                }}
+              >
+                {isLoggingOut ? <LoadingSpinner size="sm" /> : <LogOut size={13} />}
+                <span>{isLoggingOut ? 'Signing out...' : 'Sign Out'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 2. Dashboard -> 3. Match Session -> 4. Scenario Builder -> 5. AI Analysis -> 6. History of analysis */}
+        <nav className="pl-drawer-nav" aria-label="Workspace Navigation">
+          {DRAWER_NAV_ITEMS.map((item) => {
+            const Icon = item.icon
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => setDrawerOpen(false)}
+                className={({ isActive }) =>
+                  `pl-drawer-nav-link${isActive ? ' active' : ''}`
+                }
+              >
+                <Icon size={16} />
+                <span style={{ flex: 1 }}>{item.label}</span>
+                {item.badge && (
+                  <span
+                    style={{
+                      fontSize: '0.625rem',
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: 'var(--radius-full)',
+                      backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                      color: 'var(--color-pitch-light)',
+                    }}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </NavLink>
+            )
+          })}
+        </nav>
+      </aside>
 
       <ProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} />
     </>
