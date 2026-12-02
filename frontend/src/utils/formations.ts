@@ -10,6 +10,9 @@ export type FormationPreset =
   | '5-4-1'
   | '3-4-3'
   | '4-1-4-1'
+  | 'Custom'
+
+export const CUSTOM_FORMATION_ID = 'Custom' as const
 
 export const AVAILABLE_FORMATIONS: { id: FormationPreset; name: string }[] = [
   { id: '4-3-3', name: '4-3-3 (Dynamic Triangles)' },
@@ -21,7 +24,34 @@ export const AVAILABLE_FORMATIONS: { id: FormationPreset; name: string }[] = [
   { id: '5-4-1', name: '5-4-1 (Solid Low Block & Counter)' },
   { id: '3-4-3', name: '3-4-3 (Wide Attack & Front Press)' },
   { id: '4-1-4-1', name: '4-1-4-1 (Single Pivot Zonal Block)' },
+  { id: 'Custom', name: 'Custom Lineup (Free Placement)' },
 ]
+
+export const TACTICAL_ROLES: readonly string[] = [
+  'GK',
+  'CB',
+  'LCB',
+  'RCB',
+  'LB',
+  'RB',
+  'LWB',
+  'RWB',
+  'DM',
+  'CM',
+  'AM',
+  'LM',
+  'RM',
+  'LW',
+  'RW',
+  'ST',
+  'CF',
+]
+
+export function isCustomFormation(formation: string | undefined | null): boolean {
+  if (!formation) return false
+  const normalized = formation.trim().toLowerCase()
+  return normalized === 'custom' || normalized === 'custom lineup'
+}
 
 const DEFAULT_ROLE_NAMES = new Set([
   'goalkeeper',
@@ -224,6 +254,9 @@ export function generateTeamPlayers(
           { id: `${prefix}_11`, number: 9, name: 'Striker', role: 'ST', position: { x: 68.0, y: 34.0 } },
         ]
 
+      case 'Custom':
+        return generateNeutralCustomGrid('attacking')
+
       default:
         // 4-4-2 fallback
         return [
@@ -378,6 +411,9 @@ export function generateTeamPlayers(
           { id: `${prefix}_11`, number: 9, name: 'Front Presser', role: 'ST', position: { x: 22.0, y: 34.0 } },
         ]
 
+      case 'Custom':
+        return generateNeutralCustomGrid('defending')
+
       default:
         // 4-4-2 fallback
         return [
@@ -427,5 +463,98 @@ export function createDefaultTeamSetup(
     name: defaultName,
     formation,
     players,
+  }
+}
+
+/**
+ * Generates an uncluttered neutral 11-player grid on the team's pitch half for Pure Custom Lineup setup.
+ */
+export function generateNeutralCustomGrid(
+  teamType: 'attacking' | 'defending',
+  existingPlayers?: Player[],
+): Player[] {
+  const prefix = teamType === 'attacking' ? 'att' : 'def'
+  const isAtt = teamType === 'attacking'
+
+  const baseGrid: Player[] = isAtt
+    ? [
+        { id: `${prefix}_1`, number: 1, name: 'Goalkeeper', role: 'GK', position: { x: 6.0, y: 34.0 } },
+        { id: `${prefix}_2`, number: 2, name: 'Right Back', role: 'RB', position: { x: 20.0, y: 56.0 } },
+        { id: `${prefix}_3`, number: 4, name: 'Right Center Back', role: 'RCB', position: { x: 18.0, y: 42.0 } },
+        { id: `${prefix}_4`, number: 5, name: 'Left Center Back', role: 'LCB', position: { x: 18.0, y: 26.0 } },
+        { id: `${prefix}_5`, number: 3, name: 'Left Back', role: 'LB', position: { x: 20.0, y: 12.0 } },
+        { id: `${prefix}_6`, number: 6, name: 'Defensive Midfielder', role: 'DM', position: { x: 34.0, y: 48.0 } },
+        { id: `${prefix}_7`, number: 8, name: 'Central Midfielder', role: 'CM', position: { x: 34.0, y: 34.0 } },
+        { id: `${prefix}_8`, number: 10, name: 'Attacking Midfielder', role: 'AM', position: { x: 34.0, y: 20.0 } },
+        { id: `${prefix}_9`, number: 7, name: 'Right Winger', role: 'RW', position: { x: 48.0, y: 54.0 } },
+        { id: `${prefix}_10`, number: 9, name: 'Striker', role: 'ST', position: { x: 48.0, y: 34.0 } },
+        { id: `${prefix}_11`, number: 11, name: 'Left Winger', role: 'LW', position: { x: 48.0, y: 14.0 } },
+      ]
+    : [
+        { id: `${prefix}_1`, number: 1, name: 'Defending GK', role: 'GK', position: { x: 98.0, y: 34.0 } },
+        { id: `${prefix}_2`, number: 3, name: 'Left Back', role: 'LB', position: { x: 84.0, y: 56.0 } },
+        { id: `${prefix}_3`, number: 4, name: 'Left Center Back', role: 'LCB', position: { x: 86.0, y: 42.0 } },
+        { id: `${prefix}_4`, number: 5, name: 'Right Center Back', role: 'RCB', position: { x: 86.0, y: 26.0 } },
+        { id: `${prefix}_5`, number: 2, name: 'Right Back', role: 'RB', position: { x: 84.0, y: 12.0 } },
+        { id: `${prefix}_6`, number: 11, name: 'Left Midfielder', role: 'LM', position: { x: 70.0, y: 50.0 } },
+        { id: `${prefix}_7`, number: 6, name: 'Defensive Midfielder', role: 'DM', position: { x: 70.0, y: 34.0 } },
+        { id: `${prefix}_8`, number: 8, name: 'Right Midfielder', role: 'RM', position: { x: 70.0, y: 18.0 } },
+        { id: `${prefix}_9`, number: 7, name: 'Pressing Wing (L)', role: 'LW', position: { x: 56.0, y: 52.0 } },
+        { id: `${prefix}_10`, number: 9, name: 'Striker', role: 'ST', position: { x: 56.0, y: 34.0 } },
+        { id: `${prefix}_11`, number: 10, name: 'Pressing Wing (R)', role: 'RW', position: { x: 56.0, y: 16.0 } },
+      ]
+
+  if (!existingPlayers || existingPlayers.length === 0) {
+    return baseGrid
+  }
+
+  return baseGrid.map((gridP, idx) => {
+    const existing = existingPlayers[idx]
+    if (existing && existing.name && !isDefaultGenericRoleName(existing.name)) {
+      return {
+        ...gridP,
+        id: existing.id || gridP.id,
+        number: existing.number,
+        name: existing.name,
+      }
+    }
+    return gridP
+  })
+}
+
+const MIRROR_ROLE_MAP: Record<string, string> = {
+  LB: 'RB',
+  RB: 'LB',
+  LCB: 'RCB',
+  RCB: 'LCB',
+  LWB: 'RWB',
+  RWB: 'LWB',
+  LM: 'RM',
+  RM: 'LM',
+  LW: 'RW',
+  RW: 'LW',
+}
+
+/**
+ * Mirrors all players vertically across the 68m centerline and swaps directional flank roles.
+ */
+export function mirrorTeamShape(players: Player[]): Player[] {
+  return players.map((player) => ({
+    ...player,
+    role: MIRROR_ROLE_MAP[player.role] ?? player.role,
+    position: {
+      ...player.position,
+      y: Math.round((68.0 - player.position.y) * 10) / 10,
+    },
+  }))
+}
+
+/**
+ * Switches a team setup to Pure Custom Lineup mode while preserving all coordinates, names, numbers, and roles.
+ */
+export function convertSetupToCustom(setup: TeamTacticalSetup): TeamTacticalSetup {
+  return {
+    ...setup,
+    formation: CUSTOM_FORMATION_ID,
   }
 }

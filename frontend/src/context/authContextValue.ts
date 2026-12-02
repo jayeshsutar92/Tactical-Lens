@@ -10,6 +10,7 @@ export interface AuthContextValue {
   register: (payload: RegisterPayload) => Promise<AuthUser>
   logout: () => Promise<void>
   refreshSession: () => Promise<AuthUser | null>
+  updateUser: (updatedUser: AuthUser) => void
   clearSessionNotice: () => void
 }
 

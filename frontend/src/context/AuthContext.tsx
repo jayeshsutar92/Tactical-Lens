@@ -33,6 +33,13 @@ export const AuthProvider: FC<AuthProviderProps> = ({ children }) => {
     setSessionNotice(null)
   }, [])
 
+  const updateUser = useCallback(
+    (updatedUser: AuthUser) => {
+      applyUserSession(updatedUser)
+    },
+    [applyUserSession],
+  )
+
   const login = useCallback(
     async (payload: LoginPayload): Promise<AuthUser> => {
       const response = await authService.login(payload)
@@ -133,9 +140,10 @@ export const AuthProvider: FC<AuthProviderProps> = ({ children }) => {
       register,
       logout,
       refreshSession,
+      updateUser,
       clearSessionNotice,
     }),
-    [user, isInitializing, sessionNotice, login, register, logout, refreshSession, clearSessionNotice],
+    [user, isInitializing, sessionNotice, login, register, logout, refreshSession, updateUser, clearSessionNotice],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

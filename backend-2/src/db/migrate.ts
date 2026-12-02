@@ -18,11 +18,23 @@ export async function runMigrations(): Promise<void> {
         password_hash VARCHAR(255) NOT NULL,
         name VARCHAR(100) NOT NULL,
         role VARCHAR(50) NOT NULL DEFAULT 'user',
+        mobile_number VARCHAR(30),
+        favorite_club VARCHAR(100),
+        preferred_role VARCHAR(50),
+        tactical_style VARCHAR(60),
         is_active BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
       CREATE INDEX IF NOT EXISTS ix_users_email ON users(email);
+    `);
+
+    // 1b. Idempotently add user profile columns to existing users table
+    await client.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile_number VARCHAR(30);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS favorite_club VARCHAR(100);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_role VARCHAR(50);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS tactical_style VARCHAR(60);
     `);
 
     // 2. Refresh Tokens Table

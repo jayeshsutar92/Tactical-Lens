@@ -50,6 +50,10 @@ export const users = pgTable(
     password_hash: varchar('password_hash', { length: 255 }).notNull(),
     name: varchar('name', { length: 100 }).notNull(),
     role: varchar('role', { length: 50 }).default('user').notNull(),
+    mobile_number: varchar('mobile_number', { length: 30 }),
+    favorite_club: varchar('favorite_club', { length: 100 }),
+    preferred_role: varchar('preferred_role', { length: 50 }),
+    tactical_style: varchar('tactical_style', { length: 60 }),
     is_active: boolean('is_active').default(true).notNull(),
     created_at: timestamp('created_at', { withTimezone: true, mode: 'string' })
       .notNull()

@@ -652,4 +652,84 @@ describe('Authentication & Authorization Integration Suite', () => {
       userAScenarioId = '';
     });
   });
+
+  // =========================================================================
+  // 9. USER PROFILE DETAILS (GET /me & PATCH /profile)
+  // =========================================================================
+  describe('User Profile Details (PATCH /api/v1/auth/profile)', () => {
+    it('rejects unauthenticated profile update with 401 Unauthorized', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ favorite_club: 'Arsenal FC' }),
+      });
+
+      expect(res.status).toBe(401);
+    });
+
+    it('rejects empty payload or unexpected fields via .strict() Zod validation with 422', async () => {
+      const emptyRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userATokens.accessToken}`,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(emptyRes.status).toBe(422);
+
+      const injectedRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userATokens.accessToken}`,
+        },
+        body: JSON.stringify({
+          favorite_club: 'Liverpool FC',
+          role: 'admin',
+        }),
+      });
+      expect(injectedRes.status).toBe(422);
+    });
+
+    it('updates profile fields for User A and persists across GET /api/v1/auth/me', async () => {
+      const updateRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userATokens.accessToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Updated Tactical Analyst A',
+          mobile_number: '+44 7700 900077',
+          favorite_club: 'FC Barcelona',
+          preferred_role: 'Tactical Analyst',
+          tactical_style: 'High Press',
+        }),
+      });
+
+      expect(updateRes.status).toBe(200);
+      const updateData = await updateRes.json();
+      expect(updateData.user.name).toBe('Updated Tactical Analyst A');
+      expect(updateData.user.mobile_number).toBe('+44 7700 900077');
+      expect(updateData.user.favorite_club).toBe('FC Barcelona');
+      expect(updateData.user.preferred_role).toBe('Tactical Analyst');
+      expect(updateData.user.tactical_style).toBe('High Press');
+      expect(updateData.user.password_hash).toBeUndefined();
+
+      // Verify persistence via /me
+      const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: {
+          Authorization: `Bearer ${userATokens.accessToken}`,
+        },
+      });
+      expect(meRes.status).toBe(200);
+      const meData = await meRes.json();
+      expect(meData.user.name).toBe('Updated Tactical Analyst A');
+      expect(meData.user.favorite_club).toBe('FC Barcelona');
+      expect(meData.user.preferred_role).toBe('Tactical Analyst');
+      expect(meData.user.tactical_style).toBe('High Press');
+      expect(meData.user.password_hash).toBeUndefined();
+    });
+  });
 });

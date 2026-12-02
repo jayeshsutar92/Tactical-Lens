@@ -6,6 +6,7 @@ import { validateBody } from '../middleware/validate.js';
 import {
   forgotPasswordSchema,
   loginSchema,
+  profileUpdateSchema,
   registerSchema,
   resetPasswordSchema,
 } from '../schemas/auth.js';
@@ -24,3 +25,4 @@ authRouter.post(
 );
 authRouter.post('/reset-password', validateBody(resetPasswordSchema), AuthController.resetPassword);
 authRouter.get('/me', requireAuth, AuthController.getMe);
+authRouter.patch('/profile', requireAuth, validateBody(profileUpdateSchema), AuthController.updateProfile);

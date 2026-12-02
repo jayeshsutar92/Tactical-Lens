@@ -6,6 +6,7 @@ import type {
   LoginPayload,
   MeResponse,
   MessageResponse,
+  ProfileUpdatePayload,
   RegisterPayload,
   ResetPasswordPayload,
 } from '../../types/auth.ts'
@@ -41,5 +42,9 @@ export const authService = {
 
   getMe: (): Promise<MeResponse> => {
     return apiClient.get<MeResponse>('/auth/me')
+  },
+
+  updateProfile: (payload: ProfileUpdatePayload): Promise<AuthResponse> => {
+    return apiClient.patch<AuthResponse>('/auth/profile', payload)
   },
 }

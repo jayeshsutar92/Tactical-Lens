@@ -1,7 +1,6 @@
 import { type FC } from 'react'
 import { Outlet } from 'react-router-dom'
 import { AppHeader } from '../components/navigation/AppHeader.tsx'
-import { AppSidebar } from '../components/navigation/AppSidebar.tsx'
 import { useAuth } from '../hooks/useAuth.ts'
 
 export const AppLayout: FC = () => {
@@ -9,9 +8,8 @@ export const AppLayout: FC = () => {
 
   return (
     <div key={user?.id ?? 'anonymous'} className="pl-app-shell">
-      <AppSidebar />
+      <AppHeader />
       <div className="pl-main-wrapper">
-        <AppHeader />
         <main className="pl-content">
           <Outlet />
         </main>

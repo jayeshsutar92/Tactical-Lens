@@ -1,6 +1,7 @@
 import { type FC, type ChangeEvent } from 'react'
 import { Crosshair, X } from 'lucide-react'
 import type { Player } from '../../types/scenario.ts'
+import { TACTICAL_ROLES } from '../../utils/formations.ts'
 import { getPitchZone } from '../../utils/zones.ts'
 import { Badge, Button, Card, CardContent, CardHeader, Input } from '../common/index.ts'
 
@@ -66,6 +67,18 @@ export const PlayerInspector: FC<PlayerInspectorProps> = ({
       })
     }
   }
+
+  const handleRoleChange = (e: ChangeEvent<HTMLSelectElement>) => {
+    if (!editable || !onUpdatePlayer) return
+    onUpdatePlayer({
+      ...player,
+      role: e.target.value,
+    })
+  }
+
+  const availableRoles = TACTICAL_ROLES.includes(player.role)
+    ? TACTICAL_ROLES
+    : [player.role, ...TACTICAL_ROLES]
 
   const zone = getPitchZone(player.position.x, player.position.y)
 
@@ -151,7 +164,7 @@ export const PlayerInspector: FC<PlayerInspectorProps> = ({
         {/* Editable Controls */}
         {editable && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '76px 96px 1fr', gap: '10px' }}>
               <Input
                 id="inspector-player-number"
                 label="Number"
@@ -161,6 +174,23 @@ export const PlayerInspector: FC<PlayerInspectorProps> = ({
                 value={player.number}
                 onChange={handleNumberChange}
               />
+              <div className="pl-field-group">
+                <label htmlFor="inspector-player-role" className="pl-label">
+                  Role
+                </label>
+                <select
+                  id="inspector-player-role"
+                  className="pl-input"
+                  value={player.role}
+                  onChange={handleRoleChange}
+                >
+                  {availableRoles.map((roleOpt) => (
+                    <option key={roleOpt} value={roleOpt}>
+                      {roleOpt}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <Input
                 id="inspector-player-name"
                 label="Player Name"

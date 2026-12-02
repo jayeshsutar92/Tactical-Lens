@@ -39,11 +39,37 @@ export const resetPasswordSchema = z
   })
   .strict();
 
+export const profileUpdateSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Name must be at least 2 characters long.').max(100).optional(),
+    mobile_number: z
+      .string()
+      .trim()
+      .max(30, 'Mobile number must not exceed 30 characters.')
+      .regex(
+        /^[+0-9()\-\s]*$/,
+        'Mobile number may only contain digits, spaces, +, -, and parentheses.'
+      )
+      .nullable()
+      .optional(),
+    favorite_club: z.string().trim().max(100, 'Favorite club must not exceed 100 characters.').nullable().optional(),
+    preferred_role: z.string().trim().max(50, 'Preferred coaching role must not exceed 50 characters.').nullable().optional(),
+    tactical_style: z.string().trim().max(60, 'Tactical style must not exceed 60 characters.').nullable().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one profile field must be provided for update.',
+  });
+
 export const userResponseSchema = z.object({
   id: uuidSchema,
   email: z.string().email(),
   name: z.string(),
   role: z.string(),
+  mobile_number: z.string().nullable().optional(),
+  favorite_club: z.string().nullable().optional(),
+  preferred_role: z.string().nullable().optional(),
+  tactical_style: z.string().nullable().optional(),
   is_active: z.boolean(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -60,5 +86,6 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;
 export type UserResponse = z.infer<typeof userResponseSchema>;
 export type AuthResponse = z.infer<typeof authResponseSchema>;

@@ -19,7 +19,12 @@ import {
   verifyPassword,
   verifyRefreshToken,
 } from '../utils/auth.js';
-import type { LoginInput, RegisterInput, UserResponse } from '../schemas/auth.js';
+import type {
+  LoginInput,
+  ProfileUpdateInput,
+  RegisterInput,
+  UserResponse,
+} from '../schemas/auth.js';
 import { BadRequestError, ConflictError, UnauthorizedError } from '../utils/errors.js';
 import { config } from '../config/env.js';
 
@@ -34,6 +39,10 @@ export class AuthService {
       email: user.email,
       name: user.name,
       role: user.role,
+      mobile_number: user.mobile_number ?? null,
+      favorite_club: user.favorite_club ?? null,
+      preferred_role: user.preferred_role ?? null,
+      tactical_style: user.tactical_style ?? null,
       is_active: user.is_active,
       created_at: user.created_at,
       updated_at: user.updated_at,
@@ -365,5 +374,69 @@ export class AuthService {
     return {
       message: 'Password has been successfully updated. You may now log in with your new credentials.',
     };
+  }
+
+  /**
+   * Retrieves the sanitized full profile for the authenticated user.
+   */
+  public static async getProfile(userId: string): Promise<UserResponse> {
+    const rows = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.id, userId), eq(users.is_active, true)))
+      .limit(1);
+
+    const user = rows[0];
+    if (!user) {
+      throw new UnauthorizedError('User session not found.');
+    }
+
+    return this.sanitizeUser(user);
+  }
+
+  /**
+   * Updates editable user profile details strictly scoped to the authenticated userId.
+   */
+  public static async updateProfile(
+    userId: string,
+    input: ProfileUpdateInput
+  ): Promise<UserResponse> {
+    const normalizeOptional = (val: string | null | undefined): string | null | undefined => {
+      if (val === undefined) return undefined;
+      if (val === null) return null;
+      const trimmed = val.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    };
+
+    const updateValues: Partial<typeof users.$inferInsert> = {
+      updated_at: new Date().toISOString(),
+    };
+
+    if (input.name !== undefined) updateValues.name = input.name.trim();
+    if (input.mobile_number !== undefined) {
+      updateValues.mobile_number = normalizeOptional(input.mobile_number);
+    }
+    if (input.favorite_club !== undefined) {
+      updateValues.favorite_club = normalizeOptional(input.favorite_club);
+    }
+    if (input.preferred_role !== undefined) {
+      updateValues.preferred_role = normalizeOptional(input.preferred_role);
+    }
+    if (input.tactical_style !== undefined) {
+      updateValues.tactical_style = normalizeOptional(input.tactical_style);
+    }
+
+    const updatedRows = await db
+      .update(users)
+      .set(updateValues)
+      .where(and(eq(users.id, userId), eq(users.is_active, true)))
+      .returning();
+
+    const updatedUser = updatedRows[0];
+    if (!updatedUser) {
+      throw new UnauthorizedError('User account not found.');
+    }
+
+    return this.sanitizeUser(updatedUser);
   }
 }

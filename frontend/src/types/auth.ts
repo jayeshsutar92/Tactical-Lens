@@ -2,10 +2,22 @@ export interface AuthUser {
   id: string
   email: string
   name?: string
+  mobile_number?: string | null
+  favorite_club?: string | null
+  preferred_role?: string | null
+  tactical_style?: string | null
   role: string
   is_active?: boolean
   created_at?: string
   updated_at?: string
+}
+
+export interface ProfileUpdatePayload {
+  name?: string
+  mobile_number?: string | null
+  favorite_club?: string | null
+  preferred_role?: string | null
+  tactical_style?: string | null
 }
 
 export interface RegisterPayload {

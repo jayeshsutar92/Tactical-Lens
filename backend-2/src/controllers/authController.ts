@@ -8,6 +8,7 @@ import {
 import type {
   ForgotPasswordInput,
   LoginInput,
+  ProfileUpdateInput,
   RegisterInput,
   ResetPasswordInput,
 } from '../schemas/auth.js';
@@ -121,12 +122,26 @@ export class AuthController {
         throw new UnauthorizedError('User session not found.');
       }
 
+      const user = await AuthService.getProfile(req.user.userId);
+      res.status(200).json({ user });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async updateProfile(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError('User session not found.');
+      }
+
+      const user = await AuthService.updateProfile(
+        req.user.userId,
+        req.body as ProfileUpdateInput
+      );
       res.status(200).json({
-        user: {
-          id: req.user.userId,
-          email: req.user.email,
-          role: req.user.role,
-        },
+        user,
+        message: 'Profile updated successfully.',
       });
     } catch (err) {
       next(err);

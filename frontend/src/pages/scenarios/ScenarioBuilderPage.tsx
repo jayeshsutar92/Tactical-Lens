@@ -35,8 +35,13 @@ import type {
 } from '../../types/scenario.ts'
 import {
   AVAILABLE_FORMATIONS,
+  CUSTOM_FORMATION_ID,
   type FormationPreset,
+  convertSetupToCustom,
   createDefaultTeamSetup,
+  generateNeutralCustomGrid,
+  isCustomFormation,
+  mirrorTeamShape,
 } from '../../utils/formations.ts'
 import { clamp, getPitchZone } from '../../utils/zones.ts'
 
@@ -247,8 +252,17 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
     }))
   }
 
-  // Change Formation and Auto-Populate Player Coordinates
+  // Change Formation and Auto-Populate Player Coordinates (or switch to Custom preserving current positions)
   const handleFormationChange = (team: 'attacking' | 'defending', formation: FormationPreset) => {
+    if (formation === CUSTOM_FORMATION_ID) {
+      if (team === 'attacking') {
+        setAttackingTeam((prev) => convertSetupToCustom(prev))
+      } else {
+        setDefendingTeam((prev) => convertSetupToCustom(prev))
+      }
+      return
+    }
+
     if (team === 'attacking') {
       const newSetup = createDefaultTeamSetup('attacking', formation, attackingTeam.name, attackingTeam.players)
       setAttackingTeam(newSetup)
@@ -257,6 +271,97 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
       setDefendingTeam(newSetup)
     }
     setSelectedPlayer(null)
+  }
+
+  const handleResetCustomGrid = (team: 'attacking' | 'defending') => {
+    const updater = (prev: TeamTacticalSetup): TeamTacticalSetup => ({
+      ...prev,
+      formation: CUSTOM_FORMATION_ID,
+      players: generateNeutralCustomGrid(team, prev.players),
+    })
+    if (team === 'attacking') {
+      setAttackingTeam(updater)
+    } else {
+      setDefendingTeam(updater)
+    }
+    setSelectedPlayer(null)
+  }
+
+  const handleMirrorTeamShape = (team: 'attacking' | 'defending') => {
+    const updater = (prev: TeamTacticalSetup): TeamTacticalSetup => ({
+      ...prev,
+      players: mirrorTeamShape(prev.players),
+    })
+    if (team === 'attacking') {
+      setAttackingTeam(updater)
+    } else {
+      setDefendingTeam(updater)
+    }
+    setSelectedPlayer((prevSel) => {
+      if (!prevSel || prevSel.team !== team) return prevSel
+      const currentPlayers = team === 'attacking' ? attackingTeam.players : defendingTeam.players
+      const mirrored = mirrorTeamShape(currentPlayers)
+      const updatedPlayer = mirrored.find((p) => p.id === prevSel.player.id)
+      return updatedPlayer ? { team, player: updatedPlayer } : null
+    })
+  }
+
+  const renderCustomLineupControls = (team: 'attacking' | 'defending', setup: TeamTacticalSetup) => {
+    const isCustom = isCustomFormation(setup.formation)
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          padding: '10px 12px',
+          borderRadius: 'var(--radius-md)',
+          backgroundColor: isCustom ? 'rgba(16, 185, 129, 0.08)' : 'var(--bg-canvas)',
+          border: `1px solid ${isCustom ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-default)'}`,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.75rem', color: isCustom ? 'var(--accent-primary)' : 'var(--text-secondary)', fontWeight: 600 }}>
+            {isCustom ? 'Custom Lineup Active — Free 105×68m Placement' : 'Want unrestricted coordinates?'}
+          </span>
+          {isCustom && <Badge variant="pitch">Custom</Badge>}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {isCustom ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                icon={<RotateCcw size={13} />}
+                onClick={() => handleResetCustomGrid(team)}
+              >
+                Reset to Neutral Grid
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                icon={<Copy size={13} />}
+                onClick={() => handleMirrorTeamShape(team)}
+              >
+                Mirror Shape
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              icon={<Edit3 size={13} />}
+              onClick={() => handleFormationChange(team, CUSTOM_FORMATION_ID)}
+            >
+              Start from Current Shape as Custom
+            </Button>
+          )}
+        </div>
+      </div>
+    )
   }
 
   // Validate and Submit (Supports in-place Update, Save as New Copy, or Save & Analyze)
@@ -623,7 +728,11 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
 
                   <CustomSelect
                     label="Formation Preset"
-                    value={attackingTeam.formation}
+                    value={
+                      isCustomFormation(attackingTeam.formation)
+                        ? CUSTOM_FORMATION_ID
+                        : attackingTeam.formation
+                    }
                     onChange={(val) =>
                       handleFormationChange('attacking', val as FormationPreset)
                     }
@@ -632,6 +741,8 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
                       label: f.name,
                     }))}
                   />
+
+                  {renderCustomLineupControls('attacking', attackingTeam)}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -727,7 +838,11 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
 
                   <CustomSelect
                     label="Formation Preset"
-                    value={defendingTeam.formation}
+                    value={
+                      isCustomFormation(defendingTeam.formation)
+                        ? CUSTOM_FORMATION_ID
+                        : defendingTeam.formation
+                    }
                     onChange={(val) =>
                       handleFormationChange('defending', val as FormationPreset)
                     }
@@ -736,6 +851,8 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
                       label: f.name,
                     }))}
                   />
+
+                  {renderCustomLineupControls('defending', defendingTeam)}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
