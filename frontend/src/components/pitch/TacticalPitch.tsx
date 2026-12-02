@@ -9,6 +9,8 @@ import {
 } from 'react'
 import {
   Grid,
+  RectangleHorizontal,
+  RectangleVertical,
   Route,
   Tag,
   Zap,
@@ -20,7 +22,14 @@ import {
   findBallCarrier,
   resolvePassingLanes,
 } from '../../utils/passingLanes.ts'
-import { PITCH_LENGTH, PITCH_WIDTH, clamp, getPitchZone } from '../../utils/zones.ts'
+import {
+  type PitchOrientation,
+  getPitchViewport,
+  projectPoint,
+  projectRect,
+  unprojectPoint,
+} from '../../utils/pitchProjection.ts'
+import { PITCH_LENGTH, PITCH_WIDTH, getPitchZone } from '../../utils/zones.ts'
 
 export interface TacticalPitchProps {
   attackingTeam: TeamTacticalSetup
@@ -46,6 +55,8 @@ export interface TacticalPitchProps {
   showLabels?: boolean
   showAnalysisOverlay?: boolean
   showPassingLanes?: boolean
+  orientation?: PitchOrientation
+  onOrientationChange?: (orientation: PitchOrientation) => void
   spatialMetrics?: SpatialMetrics
   className?: string
   height?: number | string
@@ -71,11 +82,14 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   showLabels: initialShowLabels = true,
   showAnalysisOverlay: initialShowAnalysis,
   showPassingLanes: initialShowPassingLanes,
+  orientation: initialOrientation = 'horizontal',
+  onOrientationChange,
   spatialMetrics,
   className = '',
   height = '520px',
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null)
+  const [orientation, setOrientation] = useState<PitchOrientation>(initialOrientation)
   const [showZones, setShowZones] = useState<boolean>(initialShowZones)
   const [showLabels, setShowLabels] = useState<boolean>(initialShowLabels)
   const [showAnalysis, setShowAnalysis] = useState<boolean>(
@@ -139,22 +153,45 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
     }
   }, [onDeselectPlayer])
 
-  // Converts client mouse event into pitch meters coordinates (x in [0, 105], y in [0, 68])
-  const getPitchCoords = useCallback((e: MouseEvent<SVGSVGElement>): { x: number; y: number } => {
-    if (!svgRef.current) return { x: 52.5, y: 34.0 }
-    const rect = svgRef.current.getBoundingClientRect()
-    const clickX = e.clientX - rect.left
-    const clickY = e.clientY - rect.top
+  const isVertical = orientation === 'vertical'
+  const viewport = useMemo(() => getPitchViewport(orientation), [orientation])
 
-    // Pitch viewport is 0..105 (X) and 0..68 (Y)
-    const normX = (clickX / rect.width) * (PITCH_LENGTH + 8) - 4
-    const normY = (clickY / rect.height) * (PITCH_WIDTH + 8) - 4
+  const handleSetOrientation = useCallback(
+    (next: PitchOrientation) => {
+      setOrientation(next)
+      onOrientationChange?.(next)
+    },
+    [onOrientationChange],
+  )
 
-    return {
-      x: Math.round(clamp(normX, 0, PITCH_LENGTH) * 10) / 10,
-      y: Math.round(clamp(normY, 0, PITCH_WIDTH) * 10) / 10,
-    }
-  }, [])
+  // Converts client mouse event into canonical 105x68m pitch coordinates regardless of orientation
+  const getPitchCoords = useCallback(
+    (e: MouseEvent<SVGSVGElement>): { x: number; y: number } => {
+      const svg = svgRef.current
+      if (!svg) return { x: 52.5, y: 34.0 }
+
+      const ctm = svg.getScreenCTM()
+      if (ctm) {
+        const point = svg.createSVGPoint()
+        point.x = e.clientX
+        point.y = e.clientY
+        const svgPoint = point.matrixTransform(ctm.inverse())
+        return unprojectPoint(svgPoint.x, svgPoint.y, orientation)
+      }
+
+      const rect = svg.getBoundingClientRect()
+      const scale = Math.min(rect.width / viewport.width, rect.height / viewport.height)
+      const renderedW = viewport.width * scale
+      const renderedH = viewport.height * scale
+      const offsetX = (rect.width - renderedW) / 2
+      const offsetY = (rect.height - renderedH) / 2
+
+      const svgX = ((e.clientX - rect.left - offsetX) / renderedW) * viewport.width - viewport.padding
+      const svgY = ((e.clientY - rect.top - offsetY) / renderedH) * viewport.height - viewport.padding
+      return unprojectPoint(svgX, svgY, orientation)
+    },
+    [orientation, viewport],
+  )
 
   const handleMouseMove = (e: MouseEvent<SVGSVGElement>) => {
     const coords = getPitchCoords(e)
@@ -315,6 +352,8 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px',
           padding: '12px 20px',
           backgroundColor: '#0a0f18',
           borderBottom: '1px solid var(--border-subtle)',
@@ -366,7 +405,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
         </div>
 
         {/* Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           {hoveredCoords && (
             <div
               style={{
@@ -376,12 +415,66 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 backgroundColor: 'rgba(255, 255, 255, 0.05)',
                 padding: '4px 8px',
                 borderRadius: 'var(--radius-xs)',
-                marginRight: '8px',
+                marginRight: '4px',
               }}
             >
               x:{hoveredCoords.x.toFixed(1)}m, y:{hoveredCoords.y.toFixed(1)}m
             </div>
           )}
+
+          {/* Orientation Segmented Toggle (Horizontal 105x68 <-> Vertical 68x105) */}
+          <div
+            role="group"
+            aria-label="Pitch Orientation"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              backgroundColor: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid var(--border-default)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '2px',
+              gap: '2px',
+            }}
+          >
+            <button
+              type="button"
+              className="pl-btn pl-btn-ghost pl-btn-sm"
+              onClick={() => handleSetOrientation('horizontal')}
+              aria-pressed={!isVertical}
+              style={{
+                height: '24px',
+                padding: '2px 8px',
+                fontSize: '0.75rem',
+                borderRadius: 'calc(var(--radius-sm) - 2px)',
+                color: !isVertical ? 'var(--text-primary)' : 'var(--text-muted)',
+                backgroundColor: !isVertical ? 'var(--bg-elevated)' : 'transparent',
+                border: !isVertical ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid transparent',
+              }}
+              title="Horizontal Pitch View (105m × 68m)"
+            >
+              <RectangleHorizontal size={13} />
+              <span>Horizontal</span>
+            </button>
+            <button
+              type="button"
+              className="pl-btn pl-btn-ghost pl-btn-sm"
+              onClick={() => handleSetOrientation('vertical')}
+              aria-pressed={isVertical}
+              style={{
+                height: '24px',
+                padding: '2px 8px',
+                fontSize: '0.75rem',
+                borderRadius: 'calc(var(--radius-sm) - 2px)',
+                color: isVertical ? 'var(--text-primary)' : 'var(--text-muted)',
+                backgroundColor: isVertical ? 'var(--bg-elevated)' : 'transparent',
+                border: isVertical ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid transparent',
+              }}
+              title="Vertical Pitch View (68m × 105m, attacking bottom-to-top)"
+            >
+              <RectangleVertical size={13} />
+              <span>Vertical</span>
+            </button>
+          </div>
 
           {spatialMetrics && (
             <button
@@ -462,20 +555,23 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
         style={{
           position: 'relative',
           width: '100%',
-          height: height,
+          height: isVertical ? 'min(76vh, 700px)' : height,
+          minHeight: isVertical ? '440px' : undefined,
+          maxHeight: isVertical ? '82vh' : undefined,
           backgroundColor: '#07120c',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           cursor: editable ? (draggingEntity ? 'grabbing' : 'crosshair') : 'default',
           userSelect: 'none',
+          transition: 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         <svg
           ref={svgRef}
-          viewBox="-4 -4 113 76"
+          viewBox={viewport.viewBox}
           preserveAspectRatio="xMidYMid meet"
-          style={{ width: '100%', height: '100%', display: 'block' }}
+          style={{ width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', display: 'block' }}
           onMouseMove={handleMouseMove}
           onPointerMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
@@ -491,10 +587,17 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               <stop offset="100%" stopColor="#08160f" />
             </linearGradient>
 
-            <pattern id="turfStripes" width="10.5" height="68" patternUnits="userSpaceOnUse">
-              <rect x="0" y="0" width="5.25" height="68" fill="#0c1e14" />
-              <rect x="5.25" y="0" width="5.25" height="68" fill="#0a1a11" />
-            </pattern>
+            {isVertical ? (
+              <pattern id="turfStripes" width="68" height="10.5" patternUnits="userSpaceOnUse">
+                <rect x="0" y="0" width="68" height="5.25" fill="#0c1e14" />
+                <rect x="0" y="5.25" width="68" height="5.25" fill="#0a1a11" />
+              </pattern>
+            ) : (
+              <pattern id="turfStripes" width="10.5" height="68" patternUnits="userSpaceOnUse">
+                <rect x="0" y="0" width="5.25" height="68" fill="#0c1e14" />
+                <rect x="5.25" y="0" width="5.25" height="68" fill="#0a1a11" />
+              </pattern>
+            )}
 
             {/* Radial Glows */}
             <radialGradient id="ballGlow" cx="50%" cy="50%" r="50%">
@@ -528,134 +631,251 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           </defs>
 
           {/* Pitch Outer Turf Boundary */}
-          <rect x="-4" y="-4" width="113" height="76" fill="#07130d" />
+          <rect
+            x={-viewport.padding}
+            y={-viewport.padding}
+            width={viewport.width}
+            height={viewport.height}
+            fill="#07130d"
+          />
 
           {/* Playing Surface */}
-          <rect x="0" y="0" width="105" height="68" fill="url(#turfStripes)" />
+          {(() => {
+            const surface = projectRect(0, 0, PITCH_LENGTH, PITCH_WIDTH, orientation)
+            return (
+              <rect
+                x={surface.x}
+                y={surface.y}
+                width={surface.width}
+                height={surface.height}
+                fill="url(#turfStripes)"
+              />
+            )
+          })()}
 
           {/* Tactical Zones & Grid Corridors (Overlay) */}
           {showZones && (
             <g id="tacticalGrid" opacity="0.85">
-              {/* 5 Vertical Channels */}
-              <line x1="0" y1="13.6" x2="105" y2="13.6" stroke="#34d399" strokeWidth="0.15" strokeDasharray="1.5,1.5" />
-              <line x1="0" y1="27.2" x2="105" y2="27.2" stroke="#34d399" strokeWidth="0.15" strokeDasharray="1.5,1.5" />
-              <line x1="0" y1="40.8" x2="105" y2="40.8" stroke="#34d399" strokeWidth="0.15" strokeDasharray="1.5,1.5" />
-              <line x1="0" y1="54.4" x2="105" y2="54.4" stroke="#34d399" strokeWidth="0.15" strokeDasharray="1.5,1.5" />
+              {/* 5 Tactical Channels */}
+              {[13.6, 27.2, 40.8, 54.4].map((channelY) => {
+                const start = projectPoint(0, channelY, orientation)
+                const end = projectPoint(PITCH_LENGTH, channelY, orientation)
+                return (
+                  <line
+                    key={`channel-${channelY}`}
+                    x1={start.x}
+                    y1={start.y}
+                    x2={end.x}
+                    y2={end.y}
+                    stroke="#34d399"
+                    strokeWidth="0.15"
+                    strokeDasharray="1.5,1.5"
+                  />
+                )
+              })}
 
               {/* Pitch Thirds */}
-              <line x1="35" y1="0" x2="35" y2="68" stroke="#38bdf8" strokeWidth="0.2" strokeDasharray="2,2" />
-              <line x1="70" y1="0" x2="70" y2="68" stroke="#38bdf8" strokeWidth="0.2" strokeDasharray="2,2" />
+              {[35, 70].map((thirdX) => {
+                const start = projectPoint(thirdX, 0, orientation)
+                const end = projectPoint(thirdX, PITCH_WIDTH, orientation)
+                return (
+                  <line
+                    key={`third-${thirdX}`}
+                    x1={start.x}
+                    y1={start.y}
+                    x2={end.x}
+                    y2={end.y}
+                    stroke="#38bdf8"
+                    strokeWidth="0.2"
+                    strokeDasharray="2,2"
+                  />
+                )
+              })}
 
               {/* Zone 14 Highlight */}
-              <rect
-                x="70"
-                y="23"
-                width="18.5"
-                height="22"
-                fill="rgba(245, 158, 11, 0.08)"
-                stroke="#f59e0b"
-                strokeWidth="0.2"
-                strokeDasharray="1,1"
-              />
-              <text
-                x="79.25"
-                y="34.5"
-                fill="#fbbf24"
-                fontSize="1.6"
-                fontWeight="700"
-                textAnchor="middle"
-                opacity="0.8"
-              >
-                Zone 14
-              </text>
+              {(() => {
+                const z14 = projectRect(70, 23, 18.5, 22, orientation)
+                return (
+                  <>
+                    <rect
+                      x={z14.x}
+                      y={z14.y}
+                      width={z14.width}
+                      height={z14.height}
+                      fill="rgba(245, 158, 11, 0.08)"
+                      stroke="#f59e0b"
+                      strokeWidth="0.2"
+                      strokeDasharray="1,1"
+                    />
+                    <text
+                      x={z14.x + z14.width / 2}
+                      y={z14.y + z14.height / 2 + 0.5}
+                      fill="#fbbf24"
+                      fontSize="1.6"
+                      fontWeight="700"
+                      textAnchor="middle"
+                      opacity="0.8"
+                    >
+                      Zone 14
+                    </text>
+                  </>
+                )
+              })()}
             </g>
           )}
 
           {/* Pitch Regulation Markings */}
-          <g id="regulationPitchMarkings" stroke="rgba(255, 255, 255, 0.45)" strokeWidth="0.3" fill="none">
-            {/* Outer Pitch Boundary Lines */}
-            <rect x="0" y="0" width="105" height="68" />
+          {(() => {
+            const outer = projectRect(0, 0, PITCH_LENGTH, PITCH_WIDTH, orientation)
+            const halfStart = projectPoint(52.5, 0, orientation)
+            const halfEnd = projectPoint(52.5, PITCH_WIDTH, orientation)
+            const center = projectPoint(52.5, 34, orientation)
+            const ownBox = projectRect(0, 13.84, 16.5, 40.32, orientation)
+            const ownSixYard = projectRect(0, 24.84, 5.5, 18.32, orientation)
+            const ownSpot = projectPoint(11, 34, orientation)
+            const oppBox = projectRect(88.5, 13.84, 16.5, 40.32, orientation)
+            const oppSixYard = projectRect(99.5, 24.84, 5.5, 18.32, orientation)
+            const oppSpot = projectPoint(94, 34, orientation)
+            const ownNet = projectRect(-2.4, 30.34, 2.4, 7.32, orientation)
+            const oppNet = projectRect(105, 30.34, 2.4, 7.32, orientation)
 
-            {/* Halfway Line */}
-            <line x1="52.5" y1="0" x2="52.5" y2="68" />
+            return (
+              <g id="regulationPitchMarkings" stroke="rgba(255, 255, 255, 0.45)" strokeWidth="0.3" fill="none">
+                <rect x={outer.x} y={outer.y} width={outer.width} height={outer.height} />
+                <line x1={halfStart.x} y1={halfStart.y} x2={halfEnd.x} y2={halfEnd.y} />
+                <circle cx={center.x} cy={center.y} r="9.15" />
+                <circle cx={center.x} cy={center.y} r="0.4" fill="rgba(255, 255, 255, 0.6)" />
 
-            {/* Center Circle (radius 9.15m) */}
-            <circle cx="52.5" cy="34" r="9.15" />
-            <circle cx="52.5" cy="34" r="0.4" fill="rgba(255, 255, 255, 0.6)" />
+                {/* Own Penalty Area */}
+                <rect x={ownBox.x} y={ownBox.y} width={ownBox.width} height={ownBox.height} />
+                <rect x={ownSixYard.x} y={ownSixYard.y} width={ownSixYard.width} height={ownSixYard.height} />
+                <circle cx={ownSpot.x} cy={ownSpot.y} r="0.4" fill="rgba(255, 255, 255, 0.6)" />
+                <path
+                  d={
+                    isVertical
+                      ? 'M 27.2 88.5 A 9.15 9.15 0 0 1 40.8 88.5'
+                      : 'M 16.5 27.2 A 9.15 9.15 0 0 1 16.5 40.8'
+                  }
+                />
 
-            {/* Left Penalty Area (16.5m deep, 40.32m wide) */}
-            <rect x="0" y="13.84" width="16.5" height="40.32" />
-            <rect x="0" y="24.84" width="5.5" height="18.32" />
-            <circle cx="11" cy="34" r="0.4" fill="rgba(255, 255, 255, 0.6)" />
-            <path d="M 16.5 27.2 A 9.15 9.15 0 0 1 16.5 40.8" />
+                {/* Opponent Penalty Area */}
+                <rect x={oppBox.x} y={oppBox.y} width={oppBox.width} height={oppBox.height} />
+                <rect x={oppSixYard.x} y={oppSixYard.y} width={oppSixYard.width} height={oppSixYard.height} />
+                <circle cx={oppSpot.x} cy={oppSpot.y} r="0.4" fill="rgba(255, 255, 255, 0.6)" />
+                <path
+                  d={
+                    isVertical
+                      ? 'M 27.2 16.5 A 9.15 9.15 0 0 0 40.8 16.5'
+                      : 'M 88.5 27.2 A 9.15 9.15 0 0 0 88.5 40.8'
+                  }
+                />
 
-            {/* Right Penalty Area */}
-            <rect x="88.5" y="13.84" width="16.5" height="40.32" />
-            <rect x="99.5" y="24.84" width="5.5" height="18.32" />
-            <circle cx="94" cy="34" r="0.4" fill="rgba(255, 255, 255, 0.6)" />
-            <path d="M 88.5 27.2 A 9.15 9.15 0 0 0 88.5 40.8" />
+                {/* Goal Posts & Nets */}
+                <rect
+                  x={ownNet.x}
+                  y={ownNet.y}
+                  width={ownNet.width}
+                  height={ownNet.height}
+                  stroke="rgba(255, 255, 255, 0.4)"
+                  strokeWidth="0.25"
+                />
+                <rect
+                  x={oppNet.x}
+                  y={oppNet.y}
+                  width={oppNet.width}
+                  height={oppNet.height}
+                  stroke="rgba(255, 255, 255, 0.4)"
+                  strokeWidth="0.25"
+                />
 
-            {/* Goal Posts & Nets */}
-            <rect x="-2.4" y="30.34" width="2.4" height="7.32" stroke="rgba(255, 255, 255, 0.4)" strokeWidth="0.25" />
-            <rect x="105" y="30.34" width="2.4" height="7.32" stroke="rgba(255, 255, 255, 0.4)" strokeWidth="0.25" />
-
-            {/* Corner Arcs */}
-            <path d="M 0 1 A 1 1 0 0 0 1 0" />
-            <path d="M 0 67 A 1 1 0 0 1 1 68" />
-            <path d="M 104 0 A 1 1 0 0 0 105 1" />
-            <path d="M 104 68 A 1 1 0 0 1 105 67" />
-          </g>
+                {/* Corner Arcs */}
+                {isVertical ? (
+                  <>
+                    <path d="M 0 1 A 1 1 0 0 0 1 0" />
+                    <path d="M 0 104 A 1 1 0 0 1 1 105" />
+                    <path d="M 67 0 A 1 1 0 0 0 68 1" />
+                    <path d="M 67 105 A 1 1 0 0 1 68 104" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M 0 1 A 1 1 0 0 0 1 0" />
+                    <path d="M 0 67 A 1 1 0 0 1 1 68" />
+                    <path d="M 104 0 A 1 1 0 0 0 105 1" />
+                    <path d="M 104 68 A 1 1 0 0 1 105 67" />
+                  </>
+                )}
+              </g>
+            )
+          })()}
 
           {/* Layered Tactical Overlays: 1. Defending Block -> 2. Cover Shadows -> 3. Passing Lines & Pressing Vector */}
 
           {/* 1. Defending Block Compactness Polygon */}
-          {showAnalysis && spatialMetrics?.compactness && outfieldDefenders.length > 0 && (
-            <g
-              id="defensiveBlockCompactness"
-              opacity="0.85"
-              style={{ cursor: 'pointer' }}
-              onClick={(e) => {
-                e.stopPropagation()
-                onSelectCompactness?.()
-              }}
-            >
-              <rect
-                x={minDefX - 1.5}
-                y={minDefY - 1.5}
-                width={Math.max(1, maxDefX - minDefX + 3)}
-                height={Math.max(1, maxDefY - minDefY + 3)}
-                rx="2"
-                fill={selectedCompactness ? 'rgba(244, 63, 94, 0.15)' : 'rgba(244, 63, 94, 0.05)'}
-                stroke={selectedCompactness ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}
-                strokeWidth={selectedCompactness ? '0.6' : '0.3'}
-                strokeDasharray="2,2"
-              />
-              <text
-                x={minDefX}
-                y={Math.max(1.5, minDefY - 2.5)}
-                fill={selectedCompactness ? '#f43f5e' : '#fda4af'}
-                fontSize="1.2"
-                fontWeight="600"
-                fontFamily="var(--font-mono)"
-              >
-                DEF BLOCK ({spatialMetrics.compactness.vertical_block_length_meters}m &times; {spatialMetrics.compactness.horizontal_block_width_meters}m) - Click to Inspect
-              </text>
-            </g>
-          )}
+          {showAnalysis &&
+            spatialMetrics?.compactness &&
+            outfieldDefenders.length > 0 &&
+            (() => {
+              const blockRect = projectRect(
+                minDefX - 1.5,
+                minDefY - 1.5,
+                Math.max(1, maxDefX - minDefX + 3),
+                Math.max(1, maxDefY - minDefY + 3),
+                orientation,
+              )
+              return (
+                <g
+                  id="defensiveBlockCompactness"
+                  opacity="0.85"
+                  style={{ cursor: 'pointer' }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onSelectCompactness?.()
+                  }}
+                >
+                  <rect
+                    x={blockRect.x}
+                    y={blockRect.y}
+                    width={blockRect.width}
+                    height={blockRect.height}
+                    rx="2"
+                    fill={selectedCompactness ? 'rgba(244, 63, 94, 0.15)' : 'rgba(244, 63, 94, 0.05)'}
+                    stroke={selectedCompactness ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}
+                    strokeWidth={selectedCompactness ? '0.6' : '0.3'}
+                    strokeDasharray="2,2"
+                  />
+                  <text
+                    x={blockRect.x + 1.2}
+                    y={Math.max(1.5, blockRect.y - 1.0)}
+                    fill={selectedCompactness ? '#f43f5e' : '#fda4af'}
+                    fontSize="1.2"
+                    fontWeight="600"
+                    fontFamily="var(--font-mono)"
+                  >
+                    DEF BLOCK ({spatialMetrics.compactness.vertical_block_length_meters}m &times; {spatialMetrics.compactness.horizontal_block_width_meters}m) - Click to Inspect
+                  </text>
+                </g>
+              )
+            })()}
 
           {/* 2. Cover Shadows Layer */}
           {(showAnalysis || showPassingLanes) && coverShadowCones.length > 0 && (
             <g id="coverShadowsLayer" pointerEvents="none">
-              {coverShadowCones.map((cone) => (
-                <polygon
-                  key={`shadow-${cone.defenderId}`}
-                  points={`${cone.apexLeft.x},${cone.apexLeft.y} ${cone.farLeft.x},${cone.farLeft.y} ${cone.farRight.x},${cone.farRight.y} ${cone.apexRight.x},${cone.apexRight.y}`}
-                  fill="rgba(239, 68, 68, 0.12)"
-                  stroke="rgba(239, 68, 68, 0.24)"
-                  strokeWidth="0.18"
-                  strokeDasharray="1.0,0.9"
-                />
-              ))}
+              {coverShadowCones.map((cone) => {
+                const aL = projectPoint(cone.apexLeft.x, cone.apexLeft.y, orientation)
+                const fL = projectPoint(cone.farLeft.x, cone.farLeft.y, orientation)
+                const fR = projectPoint(cone.farRight.x, cone.farRight.y, orientation)
+                const aR = projectPoint(cone.apexRight.x, cone.apexRight.y, orientation)
+                return (
+                  <polygon
+                    key={`shadow-${cone.defenderId}`}
+                    points={`${aL.x},${aL.y} ${fL.x},${fL.y} ${fR.x},${fR.y} ${aR.x},${aR.y}`}
+                    fill="rgba(239, 68, 68, 0.12)"
+                    stroke="rgba(239, 68, 68, 0.24)"
+                    strokeWidth="0.18"
+                    strokeDasharray="1.0,0.9"
+                  />
+                )
+              })}
             </g>
           )}
 
@@ -666,7 +886,9 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 const isBlocked = lane.status === 'blocked_by_cover_shadow'
                 const isContested = lane.status === 'contested'
                 const isSelected = selectedLaneIndex === lane.index
-                const endPoint = isBlocked && lane.interceptPoint ? lane.interceptPoint : lane.target
+                const rawEndPoint = isBlocked && lane.interceptPoint ? lane.interceptPoint : lane.target
+                const originPt = projectPoint(lane.origin.x, lane.origin.y, orientation)
+                const endPt = projectPoint(rawEndPoint.x, rawEndPoint.y, orientation)
                 const strokeColor = isBlocked ? '#ef4444' : isContested ? '#f59e0b' : '#10b981'
                 const dashArray = isBlocked ? '1.6,1.1' : isContested ? '1.8,1.2' : 'none'
 
@@ -684,25 +906,23 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                         : undefined
                     }
                   >
-                    {/* Wide transparent hit area when interactive lane selection is wired */}
                     {onSelectLane && (
                       <line
-                        x1={lane.origin.x}
-                        y1={lane.origin.y}
-                        x2={endPoint.x}
-                        y2={endPoint.y}
+                        x1={originPt.x}
+                        y1={originPt.y}
+                        x2={endPt.x}
+                        y2={endPt.y}
                         stroke="transparent"
                         strokeWidth="3.5"
                       />
                     )}
 
-                    {/* Selection Halo */}
                     {isSelected && (
                       <line
-                        x1={lane.origin.x}
-                        y1={lane.origin.y}
-                        x2={endPoint.x}
-                        y2={endPoint.y}
+                        x1={originPt.x}
+                        y1={originPt.y}
+                        x2={endPt.x}
+                        y2={endPt.y}
                         stroke="#ffffff"
                         strokeWidth="1.25"
                         strokeDasharray="1.0,1.0"
@@ -711,34 +931,31 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                       />
                     )}
 
-                    {/* Soft emerald glow for open lanes */}
                     {!isBlocked && !isContested && (
                       <line
-                        x1={lane.origin.x}
-                        y1={lane.origin.y}
-                        x2={endPoint.x}
-                        y2={endPoint.y}
+                        x1={originPt.x}
+                        y1={originPt.y}
+                        x2={endPt.x}
+                        y2={endPt.y}
                         stroke="rgba(16, 185, 129, 0.24)"
                         strokeWidth={isSelected ? '1.5' : '1.15'}
                         strokeLinecap="round"
                       />
                     )}
 
-                    {/* Primary Passing Line */}
                     <line
-                      x1={lane.origin.x}
-                      y1={lane.origin.y}
-                      x2={endPoint.x}
-                      y2={endPoint.y}
+                      x1={originPt.x}
+                      y1={originPt.y}
+                      x2={endPt.x}
+                      y2={endPt.y}
                       stroke={strokeColor}
                       strokeWidth={isSelected ? '0.8' : '0.52'}
                       strokeDasharray={dashArray}
                       strokeLinecap="round"
                     />
 
-                    {/* Red Circular × Interception Cutoff Badge for Blocked Lanes */}
                     {isBlocked && (
-                      <g transform={`translate(${endPoint.x}, ${endPoint.y})`}>
+                      <g transform={`translate(${endPt.x}, ${endPt.y})`}>
                         <circle
                           cx="0"
                           cy="0"
@@ -769,60 +986,68 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           )}
 
           {/* 3b. Primary Pressing Vector Directed Arrow */}
-          {showAnalysis && spatialMetrics?.primary_presser && (
-            <g
-              id="primaryPressingVector"
-              style={{ cursor: onSelectTrap ? 'pointer' : 'default' }}
-              onClick={
-                onSelectTrap
-                  ? (e) => {
-                      e.stopPropagation()
-                      onSelectTrap()
-                    }
-                  : undefined
-              }
-            >
-              <line
-                x1={spatialMetrics.primary_presser.position.x}
-                y1={spatialMetrics.primary_presser.position.y}
-                x2={ballPosition.x}
-                y2={ballPosition.y}
-                stroke="#f43f5e"
-                strokeWidth={selectedTrap ? '1.2' : '0.75'}
-                strokeDasharray="1.5,0.8"
-                markerEnd="url(#arrowhead-press)"
-              />
-              <g
-                transform={`translate(${
-                  (spatialMetrics.primary_presser.position.x + ballPosition.x) / 2
-                }, ${
-                  (spatialMetrics.primary_presser.position.y + ballPosition.y) / 2 - 2
-                })`}
-              >
-                <rect
-                  x="-9"
-                  y="-1.5"
-                  width="18"
-                  height="2.8"
-                  rx="0.6"
-                  fill={selectedTrap ? '#f43f5e' : 'rgba(15, 23, 42, 0.95)'}
-                  stroke="#f43f5e"
-                  strokeWidth="0.2"
-                />
-                <text
-                  x="0"
-                  y="0.4"
-                  fill={selectedTrap ? '#ffffff' : '#fca5a5'}
-                  fontSize="1.1"
-                  fontWeight="700"
-                  textAnchor="middle"
-                  fontFamily="var(--font-sans)"
+          {showAnalysis &&
+            spatialMetrics?.primary_presser &&
+            (() => {
+              const presserPt = projectPoint(
+                spatialMetrics.primary_presser.position.x,
+                spatialMetrics.primary_presser.position.y,
+                orientation,
+              )
+              const ballPt = projectPoint(ballPosition.x, ballPosition.y, orientation)
+              return (
+                <g
+                  id="primaryPressingVector"
+                  style={{ cursor: onSelectTrap ? 'pointer' : 'default' }}
+                  onClick={
+                    onSelectTrap
+                      ? (e) => {
+                          e.stopPropagation()
+                          onSelectTrap()
+                        }
+                      : undefined
+                  }
                 >
-                  PRESS TRAP &bull; {spatialMetrics.pressing_funnel?.replace(/_/g, ' ').toUpperCase() || 'DIRECT'}
-                </text>
-              </g>
-            </g>
-          )}
+                  <line
+                    x1={presserPt.x}
+                    y1={presserPt.y}
+                    x2={ballPt.x}
+                    y2={ballPt.y}
+                    stroke="#f43f5e"
+                    strokeWidth={selectedTrap ? '1.2' : '0.75'}
+                    strokeDasharray="1.5,0.8"
+                    markerEnd="url(#arrowhead-press)"
+                  />
+                  <g
+                    transform={`translate(${(presserPt.x + ballPt.x) / 2}, ${
+                      (presserPt.y + ballPt.y) / 2 - 2
+                    })`}
+                  >
+                    <rect
+                      x="-9"
+                      y="-1.5"
+                      width="18"
+                      height="2.8"
+                      rx="0.6"
+                      fill={selectedTrap ? '#f43f5e' : 'rgba(15, 23, 42, 0.95)'}
+                      stroke="#f43f5e"
+                      strokeWidth="0.2"
+                    />
+                    <text
+                      x="0"
+                      y="0.4"
+                      fill={selectedTrap ? '#ffffff' : '#fca5a5'}
+                      fontSize="1.1"
+                      fontWeight="700"
+                      textAnchor="middle"
+                      fontFamily="var(--font-sans)"
+                    >
+                      PRESS TRAP &bull; {spatialMetrics.pressing_funnel?.replace(/_/g, ' ').toUpperCase() || 'DIRECT'}
+                    </text>
+                  </g>
+                </g>
+              )
+            })()}
 
           {/* Attacking Team Players */}
           <g id="attackingTeam">
@@ -833,11 +1058,12 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               const stroke = isGK ? '#fbbf24' : '#38bdf8'
 
               const isBallCarrier = Boolean(ballCarrierPlayer?.id === player.id)
+              const playerPt = projectPoint(player.position.x, player.position.y, orientation)
 
               return (
                 <g
                   key={player.id}
-                  transform={`translate(${player.position.x}, ${player.position.y})`}
+                  transform={`translate(${playerPt.x}, ${playerPt.y})`}
                   style={{ cursor: editable ? 'grab' : 'pointer' }}
                   onMouseDown={(e) => handlePlayerPointerDown(e, player, 'attacking')}
                   onPointerDown={(e) => handlePlayerPointerDown(e, player, 'attacking')}
@@ -964,11 +1190,12 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                     (sp) => sp.id === player.id || sp.number === player.number,
                   ),
               )
+              const playerPt = projectPoint(player.position.x, player.position.y, orientation)
 
               return (
                 <g
                   key={player.id}
-                  transform={`translate(${player.position.x}, ${player.position.y})`}
+                  transform={`translate(${playerPt.x}, ${playerPt.y})`}
                   style={{ cursor: editable ? 'grab' : 'pointer' }}
                   onMouseDown={(e) => handlePlayerPointerDown(e, player, 'defending')}
                   onPointerDown={(e) => handlePlayerPointerDown(e, player, 'defending')}
@@ -1112,27 +1339,32 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           </g>
 
           {/* Match Ball */}
-          <g
-            id="matchBall"
-            transform={`translate(${ballPosition.x}, ${ballPosition.y})`}
-            style={{ cursor: editable ? 'grab' : 'pointer' }}
-            onMouseDown={handleBallPointerDown}
-            onPointerDown={handleBallPointerDown}
-            onClick={handleBallClick}
-          >
-            {/* Ball Glow */}
-            <circle cx="0" cy="0" r="2.8" fill="url(#ballGlow)" />
+          {(() => {
+            const ballPt = projectPoint(ballPosition.x, ballPosition.y, orientation)
+            return (
+              <g
+                id="matchBall"
+                transform={`translate(${ballPt.x}, ${ballPt.y})`}
+                style={{ cursor: editable ? 'grab' : 'pointer' }}
+                onMouseDown={handleBallPointerDown}
+                onPointerDown={handleBallPointerDown}
+                onClick={handleBallClick}
+              >
+                {/* Ball Glow */}
+                <circle cx="0" cy="0" r="2.8" fill="url(#ballGlow)" />
 
-            {/* Ball Body */}
-            <circle cx="0" cy="0" r="1.1" fill="#ffffff" stroke="#1e293b" strokeWidth="0.25" />
+                {/* Ball Body */}
+                <circle cx="0" cy="0" r="1.1" fill="#ffffff" stroke="#1e293b" strokeWidth="0.25" />
 
-            {/* Pentagon Markings */}
-            <polygon points="0,-0.4 0.38,-0.12 0.23,0.35 -0.23,0.35 -0.38,-0.12" fill="#0f172a" />
+                {/* Pentagon Markings */}
+                <polygon points="0,-0.4 0.38,-0.12 0.23,0.35 -0.23,0.35 -0.38,-0.12" fill="#0f172a" />
 
-            {isBallSelected && (
-              <circle cx="0" cy="0" r="2.0" fill="none" stroke="#f59e0b" strokeWidth="0.2" strokeDasharray="0.5,0.5" />
-            )}
-          </g>
+                {isBallSelected && (
+                  <circle cx="0" cy="0" r="2.0" fill="none" stroke="#f59e0b" strokeWidth="0.2" strokeDasharray="0.5,0.5" />
+                )}
+              </g>
+            )
+          })()}
         </svg>
       </div>
 
@@ -1142,6 +1374,8 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '8px',
           padding: '10px 20px',
           backgroundColor: '#0a0f18',
           borderTop: '1px solid var(--border-subtle)',
@@ -1151,7 +1385,8 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
           <span>
-            Pitch Dimensions: <strong>105m &times; 68m</strong>
+            Pitch Dimensions:{' '}
+            <strong>{isVertical ? '68m × 105m (Vertical)' : '105m × 68m'}</strong>
           </span>
           <span>&bull;</span>
           <span>
