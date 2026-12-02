@@ -6,6 +6,8 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   PlusCircle,
   ShieldAlert,
   Sparkles,
@@ -48,15 +50,24 @@ function getInitials(displayName: string): string {
   return displayName.slice(0, 2).toUpperCase()
 }
 
-export const AppHeader: FC = () => {
+export interface AppHeaderProps {
+  isNavCollapsed?: boolean
+  onToggleNav?: () => void
+}
+
+export const AppHeader: FC<AppHeaderProps> = ({ isNavCollapsed, onToggleNav }) => {
   const { isHealthy, isChecking } = useHealthCheck(20000)
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
+  const [internalNavCollapsed, setInternalNavCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+
+  const navCollapsed = isNavCollapsed ?? internalNavCollapsed
+  const handleToggleNav = onToggleNav ?? (() => setInternalNavCollapsed((prev) => !prev))
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -104,13 +115,13 @@ export const AppHeader: FC = () => {
 
   return (
     <>
-      <header className="pl-header">
+      <header className={`pl-header${navCollapsed ? ' is-nav-collapsed' : ''}`}>
         <div className="pl-header-left">
           <Link to="/" className="pl-header-brand" title="TacticalLens Home">
             <div
               style={{
-                width: '34px',
-                height: '34px',
+                width: navCollapsed ? '30px' : '34px',
+                height: navCollapsed ? '30px' : '34px',
                 borderRadius: 'var(--radius-md)',
                 background: 'linear-gradient(135deg, var(--color-pitch), var(--color-pitch-dark))',
                 display: 'flex',
@@ -119,66 +130,86 @@ export const AppHeader: FC = () => {
                 boxShadow: '0 0 12px var(--color-pitch-glow)',
                 color: 'var(--text-inverse)',
                 flexShrink: 0,
+                transition: 'width 240ms ease, height 240ms ease',
               }}
             >
-              <ShieldAlert size={18} />
+              <ShieldAlert size={navCollapsed ? 16 : 18} />
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
               <span
                 style={{
-                  fontSize: '1.05rem',
+                  fontSize: navCollapsed ? '0.975rem' : '1.05rem',
                   fontWeight: 700,
                   letterSpacing: '-0.02em',
                   color: 'var(--text-primary)',
+                  transition: 'font-size 240ms ease',
                 }}
               >
                 Tactical<span style={{ color: 'var(--color-pitch-light)' }}>Lens</span>
               </span>
-              <span
-                style={{
-                  fontSize: '0.625rem',
-                  color: 'var(--text-muted)',
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  fontWeight: 600,
-                }}
-              >
+              <span className="pl-header-brand-sub">
                 Football AI
               </span>
             </div>
           </Link>
 
-          <nav className="pl-header-nav" aria-label="Workspace Navigation">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) =>
-                    `pl-header-nav-link${isActive ? ' active' : ''}`
-                  }
-                >
-                  <Icon size={15} />
-                  <span>{item.label}</span>
-                  {item.badge && (
-                    <span
-                      style={{
-                        fontSize: '0.625rem',
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'rgba(16, 185, 129, 0.2)',
-                        color: 'var(--color-pitch-light)',
-                      }}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </NavLink>
-              )
-            })}
-          </nav>
+          <button
+            type="button"
+            className={`pl-header-collapse-btn${navCollapsed ? ' is-collapsed' : ''}`}
+            onClick={handleToggleNav}
+            aria-expanded={!navCollapsed}
+            aria-controls="workspace-header-nav"
+            aria-label={navCollapsed ? 'Show navigation links' : 'Collapse navigation links'}
+            title={
+              navCollapsed
+                ? 'Expand navigation bar'
+                : 'Collapse navigation links to free up vertical pitch space'
+            }
+          >
+            {navCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </button>
+
+          <div
+            className={`pl-header-nav-wrapper${navCollapsed ? ' is-collapsed' : ''}`}
+            aria-hidden={navCollapsed}
+          >
+            <nav
+              id="workspace-header-nav"
+              className="pl-header-nav"
+              aria-label="Workspace Navigation"
+            >
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    tabIndex={navCollapsed ? -1 : undefined}
+                    className={({ isActive }) =>
+                      `pl-header-nav-link${isActive ? ' active' : ''}`
+                    }
+                  >
+                    <Icon size={15} />
+                    <span>{item.label}</span>
+                    {item.badge && (
+                      <span
+                        style={{
+                          fontSize: '0.625rem',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: 'var(--radius-full)',
+                          backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                          color: 'var(--color-pitch-light)',
+                        }}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </NavLink>
+                )
+              })}
+            </nav>
+          </div>
         </div>
 
         <div className="pl-header-right">

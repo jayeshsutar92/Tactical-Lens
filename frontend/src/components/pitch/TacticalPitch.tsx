@@ -92,8 +92,11 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   const [orientation, setOrientation] = useState<PitchOrientation>(initialOrientation)
   const [showZones, setShowZones] = useState<boolean>(initialShowZones)
   const [showLabels, setShowLabels] = useState<boolean>(initialShowLabels)
+  const hasAnalysisResult = Boolean(spatialMetrics)
+  const passingLanesAvailable = hasAnalysisResult || initialShowPassingLanes === true
+
   const [showAnalysis, setShowAnalysis] = useState<boolean>(
-    initialShowAnalysis !== undefined ? initialShowAnalysis : Boolean(spatialMetrics),
+    initialShowAnalysis !== undefined ? initialShowAnalysis : hasAnalysisResult,
   )
   const [showPassingLanes, setShowPassingLanes] = useState<boolean>(
     initialShowPassingLanes !== undefined
@@ -102,6 +105,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
         ? initialShowAnalysis
         : true,
   )
+  const isPassingLanesVisible = passingLanesAvailable && showPassingLanes
   const [hoveredCoords, setHoveredCoords] = useState<{ x: number; y: number } | null>(null)
   const [isBallSelected, setIsBallSelected] = useState<boolean>(false)
   const [draggingEntity, setDraggingEntity] = useState<{
@@ -319,19 +323,19 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   const maxDefY = defYs.length ? Math.max(...defYs) : 0
 
   const resolvedPassingLanes = useMemo(() => {
-    if (!showPassingLanes) return []
+    if (!isPassingLanesVisible) return []
     return resolvePassingLanes(attackingTeam, defendingTeam, ballPosition, spatialMetrics)
-  }, [showPassingLanes, attackingTeam, defendingTeam, ballPosition, spatialMetrics])
+  }, [isPassingLanesVisible, attackingTeam, defendingTeam, ballPosition, spatialMetrics])
 
   const coverShadowCones = useMemo(() => {
-    if (!showAnalysis && !showPassingLanes) return []
+    if (!showAnalysis && !isPassingLanesVisible) return []
     return computeCoverShadowCones(defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics)
-  }, [showAnalysis, showPassingLanes, defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics])
+  }, [showAnalysis, isPassingLanesVisible, defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics])
 
   const ballCarrierPlayer = useMemo(() => {
-    if (!showAnalysis && !showPassingLanes) return undefined
+    if (!showAnalysis && !isPassingLanesVisible) return undefined
     return findBallCarrier(attackingTeam, ballPosition, spatialMetrics)
-  }, [showAnalysis, showPassingLanes, attackingTeam, ballPosition, spatialMetrics])
+  }, [showAnalysis, isPassingLanesVisible, attackingTeam, ballPosition, spatialMetrics])
 
   return (
     <div
@@ -496,23 +500,25 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            className="pl-btn pl-btn-ghost pl-btn-sm"
-            onClick={() => setShowPassingLanes((prev) => !prev)}
-            style={{
-              height: '28px',
-              padding: '4px 8px',
-              fontSize: '0.75rem',
-              color: showPassingLanes ? '#10b981' : 'var(--text-secondary)',
-              backgroundColor: showPassingLanes ? 'rgba(16, 185, 129, 0.12)' : 'transparent',
-              border: showPassingLanes ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid transparent',
-            }}
-            title="Toggle Passing Lanes (Open, Contested, Blocked)"
-          >
-            <Route size={14} />
-            <span>Passing Lanes</span>
-          </button>
+          {passingLanesAvailable && (
+            <button
+              type="button"
+              className="pl-btn pl-btn-ghost pl-btn-sm"
+              onClick={() => setShowPassingLanes((prev) => !prev)}
+              style={{
+                height: '28px',
+                padding: '4px 8px',
+                fontSize: '0.75rem',
+                color: showPassingLanes ? '#10b981' : 'var(--text-secondary)',
+                backgroundColor: showPassingLanes ? 'rgba(16, 185, 129, 0.12)' : 'transparent',
+                border: showPassingLanes ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid transparent',
+              }}
+              title="Toggle Passing Lanes (Open, Contested, Blocked)"
+            >
+              <Route size={14} />
+              <span>Passing Lanes</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -858,7 +864,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             })()}
 
           {/* 2. Cover Shadows Layer */}
-          {(showAnalysis || showPassingLanes) && coverShadowCones.length > 0 && (
+          {(showAnalysis || isPassingLanesVisible) && coverShadowCones.length > 0 && (
             <g id="coverShadowsLayer" pointerEvents="none">
               {coverShadowCones.map((cone) => {
                 const aL = projectPoint(cone.apexLeft.x, cone.apexLeft.y, orientation)
@@ -880,7 +886,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           )}
 
           {/* 3. Passing Lines Layer (Open, Contested, Blocked with Interception Cutoff Badge) */}
-          {showPassingLanes && resolvedPassingLanes.length > 0 && (
+          {isPassingLanesVisible && resolvedPassingLanes.length > 0 && (
             <g id="passingLanesLayer">
               {resolvedPassingLanes.map((lane) => {
                 const isBlocked = lane.status === 'blocked_by_cover_shadow'
@@ -1401,7 +1407,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               </span>
             </>
           )}
-          {showPassingLanes && (
+          {isPassingLanesVisible && (
             <>
               <span>&bull;</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
