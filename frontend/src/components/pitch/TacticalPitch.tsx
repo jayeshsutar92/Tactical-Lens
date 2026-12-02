@@ -3,16 +3,23 @@ import {
   type MouseEvent,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
 import {
   Grid,
+  Route,
   Tag,
   Zap,
 } from 'lucide-react'
 import type { BallPosition, Player, TeamTacticalSetup } from '../../types/scenario.ts'
 import type { PassingLaneMetric, SpatialMetrics } from '../../types/analysis.ts'
+import {
+  computeCoverShadowCones,
+  findBallCarrier,
+  resolvePassingLanes,
+} from '../../utils/passingLanes.ts'
 import { PITCH_LENGTH, PITCH_WIDTH, clamp, getPitchZone } from '../../utils/zones.ts'
 
 export interface TacticalPitchProps {
@@ -38,6 +45,7 @@ export interface TacticalPitchProps {
   showZones?: boolean
   showLabels?: boolean
   showAnalysisOverlay?: boolean
+  showPassingLanes?: boolean
   spatialMetrics?: SpatialMetrics
   className?: string
   height?: number | string
@@ -62,6 +70,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   showZones: initialShowZones = false,
   showLabels: initialShowLabels = true,
   showAnalysisOverlay: initialShowAnalysis,
+  showPassingLanes: initialShowPassingLanes,
   spatialMetrics,
   className = '',
   height = '520px',
@@ -71,6 +80,13 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   const [showLabels, setShowLabels] = useState<boolean>(initialShowLabels)
   const [showAnalysis, setShowAnalysis] = useState<boolean>(
     initialShowAnalysis !== undefined ? initialShowAnalysis : Boolean(spatialMetrics),
+  )
+  const [showPassingLanes, setShowPassingLanes] = useState<boolean>(
+    initialShowPassingLanes !== undefined
+      ? initialShowPassingLanes
+      : initialShowAnalysis !== undefined
+        ? initialShowAnalysis
+        : true,
   )
   const [hoveredCoords, setHoveredCoords] = useState<{ x: number; y: number } | null>(null)
   const [isBallSelected, setIsBallSelected] = useState<boolean>(false)
@@ -265,6 +281,21 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   const minDefY = defYs.length ? Math.min(...defYs) : 0
   const maxDefY = defYs.length ? Math.max(...defYs) : 0
 
+  const resolvedPassingLanes = useMemo(() => {
+    if (!showPassingLanes) return []
+    return resolvePassingLanes(attackingTeam, defendingTeam, ballPosition, spatialMetrics)
+  }, [showPassingLanes, attackingTeam, defendingTeam, ballPosition, spatialMetrics])
+
+  const coverShadowCones = useMemo(() => {
+    if (!showAnalysis && !showPassingLanes) return []
+    return computeCoverShadowCones(defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics)
+  }, [showAnalysis, showPassingLanes, defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics])
+
+  const ballCarrierPlayer = useMemo(() => {
+    if (!showAnalysis && !showPassingLanes) return undefined
+    return findBallCarrier(attackingTeam, ballPosition, spatialMetrics)
+  }, [showAnalysis, showPassingLanes, attackingTeam, ballPosition, spatialMetrics])
+
   return (
     <div
       className={`pl-pitch-wrapper ${className}`}
@@ -365,12 +396,30 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 backgroundColor: showAnalysis ? 'rgba(244, 63, 94, 0.12)' : 'transparent',
                 border: showAnalysis ? '1px solid rgba(244, 63, 94, 0.3)' : '1px solid transparent',
               }}
-              title="Toggle AI Tactical Analysis Layer (Pressing Vector & Passing Lanes)"
+              title="Toggle AI Tactical Analysis Layer (Defending Block, Cover Shadows & Pressing Vector)"
             >
               <Zap size={14} />
               <span>Tactical Overlay</span>
             </button>
           )}
+
+          <button
+            type="button"
+            className="pl-btn pl-btn-ghost pl-btn-sm"
+            onClick={() => setShowPassingLanes((prev) => !prev)}
+            style={{
+              height: '28px',
+              padding: '4px 8px',
+              fontSize: '0.75rem',
+              color: showPassingLanes ? '#10b981' : 'var(--text-secondary)',
+              backgroundColor: showPassingLanes ? 'rgba(16, 185, 129, 0.12)' : 'transparent',
+              border: showPassingLanes ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid transparent',
+            }}
+            title="Toggle Passing Lanes (Open, Contested, Blocked)"
+          >
+            <Route size={14} />
+            <span>Passing Lanes</span>
+          </button>
 
           <button
             type="button"
@@ -557,162 +606,221 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             <path d="M 104 68 A 1 1 0 0 1 105 67" />
           </g>
 
-          {/* AI Tactical Analysis Visualizations Layer */}
-          {showAnalysis && spatialMetrics && (
-            <g id="tacticalAnalysisLayer">
-              {/* 1. Defensive Block Compactness Polygon */}
-              {spatialMetrics.compactness && outfieldDefenders.length > 0 && (
-                <g
-                  id="defensiveBlockCompactness"
-                  opacity="0.85"
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onSelectCompactness?.()
-                  }}
-                >
-                  <rect
-                    x={minDefX - 1.5}
-                    y={minDefY - 1.5}
-                    width={Math.max(1, maxDefX - minDefX + 3)}
-                    height={Math.max(1, maxDefY - minDefY + 3)}
-                    rx="2"
-                    fill={selectedCompactness ? 'rgba(244, 63, 94, 0.15)' : 'rgba(244, 63, 94, 0.05)'}
-                    stroke={selectedCompactness ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}
-                    strokeWidth={selectedCompactness ? '0.6' : '0.3'}
-                    strokeDasharray="2,2"
-                  />
-                  <text
-                    x={minDefX}
-                    y={Math.max(1.5, minDefY - 2.5)}
-                    fill={selectedCompactness ? '#f43f5e' : '#fda4af'}
-                    fontSize="1.2"
-                    fontWeight="600"
-                    fontFamily="var(--font-mono)"
-                  >
-                    DEF BLOCK ({spatialMetrics.compactness.vertical_block_length_meters}m &times; {spatialMetrics.compactness.horizontal_block_width_meters}m) - Click to Inspect
-                  </text>
-                </g>
-              )}
+          {/* Layered Tactical Overlays: 1. Defending Block -> 2. Cover Shadows -> 3. Passing Lines & Pressing Vector */}
 
-              {/* 2. Passing Lanes */}
-              {spatialMetrics.passing_lanes && spatialMetrics.passing_lanes.map((lane, idx) => {
-                const match = /x=([\d.]+),\s*y=([\d.]+)/.exec(lane.target_zone)
-                if (!match) return null
-                const targetX = parseFloat(match[1])
-                const targetY = parseFloat(match[2])
+          {/* 1. Defending Block Compactness Polygon */}
+          {showAnalysis && spatialMetrics?.compactness && outfieldDefenders.length > 0 && (
+            <g
+              id="defensiveBlockCompactness"
+              opacity="0.85"
+              style={{ cursor: 'pointer' }}
+              onClick={(e) => {
+                e.stopPropagation()
+                onSelectCompactness?.()
+              }}
+            >
+              <rect
+                x={minDefX - 1.5}
+                y={minDefY - 1.5}
+                width={Math.max(1, maxDefX - minDefX + 3)}
+                height={Math.max(1, maxDefY - minDefY + 3)}
+                rx="2"
+                fill={selectedCompactness ? 'rgba(244, 63, 94, 0.15)' : 'rgba(244, 63, 94, 0.05)'}
+                stroke={selectedCompactness ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}
+                strokeWidth={selectedCompactness ? '0.6' : '0.3'}
+                strokeDasharray="2,2"
+              />
+              <text
+                x={minDefX}
+                y={Math.max(1.5, minDefY - 2.5)}
+                fill={selectedCompactness ? '#f43f5e' : '#fda4af'}
+                fontSize="1.2"
+                fontWeight="600"
+                fontFamily="var(--font-mono)"
+              >
+                DEF BLOCK ({spatialMetrics.compactness.vertical_block_length_meters}m &times; {spatialMetrics.compactness.horizontal_block_width_meters}m) - Click to Inspect
+              </text>
+            </g>
+          )}
+
+          {/* 2. Cover Shadows Layer */}
+          {(showAnalysis || showPassingLanes) && coverShadowCones.length > 0 && (
+            <g id="coverShadowsLayer" pointerEvents="none">
+              {coverShadowCones.map((cone) => (
+                <polygon
+                  key={`shadow-${cone.defenderId}`}
+                  points={`${cone.apexLeft.x},${cone.apexLeft.y} ${cone.farLeft.x},${cone.farLeft.y} ${cone.farRight.x},${cone.farRight.y} ${cone.apexRight.x},${cone.apexRight.y}`}
+                  fill="rgba(239, 68, 68, 0.12)"
+                  stroke="rgba(239, 68, 68, 0.24)"
+                  strokeWidth="0.18"
+                  strokeDasharray="1.0,0.9"
+                />
+              ))}
+            </g>
+          )}
+
+          {/* 3. Passing Lines Layer (Open, Contested, Blocked with Interception Cutoff Badge) */}
+          {showPassingLanes && resolvedPassingLanes.length > 0 && (
+            <g id="passingLanesLayer">
+              {resolvedPassingLanes.map((lane) => {
                 const isBlocked = lane.status === 'blocked_by_cover_shadow'
                 const isContested = lane.status === 'contested'
+                const isSelected = selectedLaneIndex === lane.index
+                const endPoint = isBlocked && lane.interceptPoint ? lane.interceptPoint : lane.target
                 const strokeColor = isBlocked ? '#ef4444' : isContested ? '#f59e0b' : '#10b981'
-                const dash = isBlocked ? '1.5,1.0' : isContested ? '1.0,1.0' : 'none'
-                const isSelected = selectedLaneIndex === idx
+                const dashArray = isBlocked ? '1.6,1.1' : isContested ? '1.8,1.2' : 'none'
 
                 return (
                   <g
-                    key={`lane-${idx}`}
-                    opacity="0.95"
-                    style={{ cursor: 'pointer' }}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onSelectLane?.(lane, idx)
-                    }}
+                    key={`lane-${lane.index}`}
+                    opacity="0.96"
+                    style={{ cursor: onSelectLane ? 'pointer' : 'default' }}
+                    onClick={
+                      onSelectLane
+                        ? (e) => {
+                            e.stopPropagation()
+                            onSelectLane(lane.metric, lane.index)
+                          }
+                        : undefined
+                    }
                   >
-                    {/* Wide transparent clickable stroke for easy clicking */}
-                    <line
-                      x1={ballPosition.x}
-                      y1={ballPosition.y}
-                      x2={targetX}
-                      y2={targetY}
-                      stroke="transparent"
-                      strokeWidth="3.5"
-                    />
-
-                    {/* Selection halo */}
-                    {isSelected && (
+                    {/* Wide transparent hit area when interactive lane selection is wired */}
+                    {onSelectLane && (
                       <line
-                        x1={ballPosition.x}
-                        y1={ballPosition.y}
-                        x2={targetX}
-                        y2={targetY}
-                        stroke="#ffffff"
-                        strokeWidth="1.2"
-                        strokeDasharray="1.0,1.0"
-                        opacity="0.75"
+                        x1={lane.origin.x}
+                        y1={lane.origin.y}
+                        x2={endPoint.x}
+                        y2={endPoint.y}
+                        stroke="transparent"
+                        strokeWidth="3.5"
                       />
                     )}
 
+                    {/* Selection Halo */}
+                    {isSelected && (
+                      <line
+                        x1={lane.origin.x}
+                        y1={lane.origin.y}
+                        x2={endPoint.x}
+                        y2={endPoint.y}
+                        stroke="#ffffff"
+                        strokeWidth="1.25"
+                        strokeDasharray="1.0,1.0"
+                        strokeLinecap="round"
+                        opacity="0.8"
+                      />
+                    )}
+
+                    {/* Soft emerald glow for open lanes */}
+                    {!isBlocked && !isContested && (
+                      <line
+                        x1={lane.origin.x}
+                        y1={lane.origin.y}
+                        x2={endPoint.x}
+                        y2={endPoint.y}
+                        stroke="rgba(16, 185, 129, 0.24)"
+                        strokeWidth={isSelected ? '1.5' : '1.15'}
+                        strokeLinecap="round"
+                      />
+                    )}
+
+                    {/* Primary Passing Line */}
                     <line
-                      x1={ballPosition.x}
-                      y1={ballPosition.y}
-                      x2={targetX}
-                      y2={targetY}
+                      x1={lane.origin.x}
+                      y1={lane.origin.y}
+                      x2={endPoint.x}
+                      y2={endPoint.y}
                       stroke={strokeColor}
-                      strokeWidth={isSelected ? '0.75' : '0.45'}
-                      strokeDasharray={dash}
+                      strokeWidth={isSelected ? '0.8' : '0.52'}
+                      strokeDasharray={dashArray}
+                      strokeLinecap="round"
                     />
+
+                    {/* Red Circular × Interception Cutoff Badge for Blocked Lanes */}
                     {isBlocked && (
-                      <g transform={`translate(${(ballPosition.x + targetX) / 2}, ${(ballPosition.y + targetY) / 2})`}>
-                        <circle cx="0" cy="0" r={isSelected ? '1.7' : '1.3'} fill="rgba(239, 68, 68, 0.95)" />
-                        <text x="0" y="0.45" fill="#ffffff" fontSize="1.1" fontWeight="700" textAnchor="middle">
-                          &times;
-                        </text>
+                      <g transform={`translate(${endPoint.x}, ${endPoint.y})`}>
+                        <circle
+                          cx="0"
+                          cy="0"
+                          r={isSelected ? '1.8' : '1.45'}
+                          fill="#07120c"
+                          opacity="0.9"
+                        />
+                        <circle
+                          cx="0"
+                          cy="0"
+                          r={isSelected ? '1.55' : '1.22'}
+                          fill="#ef4444"
+                          stroke="#fecaca"
+                          strokeWidth="0.22"
+                        />
+                        <path
+                          d="M -0.46 -0.46 L 0.46 0.46 M 0.46 -0.46 L -0.46 0.46"
+                          stroke="#ffffff"
+                          strokeWidth="0.32"
+                          strokeLinecap="round"
+                        />
                       </g>
                     )}
                   </g>
                 )
               })}
+            </g>
+          )}
 
-              {/* 3. Primary Pressing Vector Directed Arrow */}
-              {spatialMetrics.primary_presser && (
-                <g
-                  id="primaryPressingVector"
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onSelectTrap?.()
-                  }}
+          {/* 3b. Primary Pressing Vector Directed Arrow */}
+          {showAnalysis && spatialMetrics?.primary_presser && (
+            <g
+              id="primaryPressingVector"
+              style={{ cursor: onSelectTrap ? 'pointer' : 'default' }}
+              onClick={
+                onSelectTrap
+                  ? (e) => {
+                      e.stopPropagation()
+                      onSelectTrap()
+                    }
+                  : undefined
+              }
+            >
+              <line
+                x1={spatialMetrics.primary_presser.position.x}
+                y1={spatialMetrics.primary_presser.position.y}
+                x2={ballPosition.x}
+                y2={ballPosition.y}
+                stroke="#f43f5e"
+                strokeWidth={selectedTrap ? '1.2' : '0.75'}
+                strokeDasharray="1.5,0.8"
+                markerEnd="url(#arrowhead-press)"
+              />
+              <g
+                transform={`translate(${
+                  (spatialMetrics.primary_presser.position.x + ballPosition.x) / 2
+                }, ${
+                  (spatialMetrics.primary_presser.position.y + ballPosition.y) / 2 - 2
+                })`}
+              >
+                <rect
+                  x="-9"
+                  y="-1.5"
+                  width="18"
+                  height="2.8"
+                  rx="0.6"
+                  fill={selectedTrap ? '#f43f5e' : 'rgba(15, 23, 42, 0.95)'}
+                  stroke="#f43f5e"
+                  strokeWidth="0.2"
+                />
+                <text
+                  x="0"
+                  y="0.4"
+                  fill={selectedTrap ? '#ffffff' : '#fca5a5'}
+                  fontSize="1.1"
+                  fontWeight="700"
+                  textAnchor="middle"
+                  fontFamily="var(--font-sans)"
                 >
-                  <line
-                    x1={spatialMetrics.primary_presser.position.x}
-                    y1={spatialMetrics.primary_presser.position.y}
-                    x2={ballPosition.x}
-                    y2={ballPosition.y}
-                    stroke="#f43f5e"
-                    strokeWidth={selectedTrap ? '1.2' : '0.75'}
-                    strokeDasharray="1.5,0.8"
-                    markerEnd="url(#arrowhead-press)"
-                  />
-                  <g
-                    transform={`translate(${
-                      (spatialMetrics.primary_presser.position.x + ballPosition.x) / 2
-                    }, ${
-                      (spatialMetrics.primary_presser.position.y + ballPosition.y) / 2 - 2
-                    })`}
-                  >
-                    <rect
-                      x="-9"
-                      y="-1.5"
-                      width="18"
-                      height="2.8"
-                      rx="0.6"
-                      fill={selectedTrap ? '#f43f5e' : 'rgba(15, 23, 42, 0.95)'}
-                      stroke="#f43f5e"
-                      strokeWidth="0.2"
-                    />
-                    <text
-                      x="0"
-                      y="0.4"
-                      fill={selectedTrap ? '#ffffff' : '#fca5a5'}
-                      fontSize="1.1"
-                      fontWeight="700"
-                      textAnchor="middle"
-                      fontFamily="var(--font-sans)"
-                    >
-                      PRESS TRAP &bull; {spatialMetrics.pressing_funnel?.replace(/_/g, ' ').toUpperCase() || 'DIRECT'}
-                    </text>
-                  </g>
-                </g>
-              )}
+                  PRESS TRAP &bull; {spatialMetrics.pressing_funnel?.replace(/_/g, ' ').toUpperCase() || 'DIRECT'}
+                </text>
+              </g>
             </g>
           )}
 
@@ -724,12 +832,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               const fill = isGK ? '#f59e0b' : '#0284c7'
               const stroke = isGK ? '#fbbf24' : '#38bdf8'
 
-              const isBallCarrier = Boolean(
-                showAnalysis &&
-                  spatialMetrics?.ball_carrier &&
-                  (player.name === spatialMetrics.ball_carrier.name ||
-                    player.number === spatialMetrics.ball_carrier.number),
-              )
+              const isBallCarrier = Boolean(ballCarrierPlayer?.id === player.id)
 
               return (
                 <g
@@ -1046,7 +1149,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           color: 'var(--text-muted)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
           <span>
             Pitch Dimensions: <strong>105m &times; 68m</strong>
           </span>
@@ -1060,6 +1163,37 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               <span>&bull;</span>
               <span style={{ color: '#fda4af' }}>
                 Funneling: <strong>{spatialMetrics.pressing_funnel?.replace('_', ' ') || 'standard'}</strong>
+              </span>
+            </>
+          )}
+          {showPassingLanes && (
+            <>
+              <span>&bull;</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#34d399' }}>
+                  <span style={{ width: '12px', height: '2px', backgroundColor: '#10b981', display: 'inline-block' }} />
+                  Open
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fbbf24' }}>
+                  <span
+                    style={{
+                      width: '12px',
+                      borderTop: '2px dashed #f59e0b',
+                      display: 'inline-block',
+                    }}
+                  />
+                  Contested
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#f87171' }}>
+                  <span
+                    style={{
+                      width: '12px',
+                      borderTop: '2px dashed #ef4444',
+                      display: 'inline-block',
+                    }}
+                  />
+                  Blocked (&times;)
+                </span>
               </span>
             </>
           )}
