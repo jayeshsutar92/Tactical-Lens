@@ -6,7 +6,6 @@ import {
   BookOpen,
   Compass,
   Edit3,
-  Home,
   PlusCircle,
   Shield,
   Zap,
@@ -80,11 +79,6 @@ export const DashboardPage: FC = () => {
         </div>
 
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-          <Link to="/">
-            <Button variant="outline" size="lg" icon={<Home size={18} />}>
-              Landing Overview
-            </Button>
-          </Link>
           <Link to="/scenarios">
             <Button variant="primary" size="lg" icon={<Compass size={18} />}>
               Explore Scenarios

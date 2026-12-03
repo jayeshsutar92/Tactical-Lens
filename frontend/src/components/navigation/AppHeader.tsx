@@ -5,8 +5,8 @@ import {
   History,
   LayoutDashboard,
   LogOut,
-  PanelRightClose,
-  PanelRightOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
   PlusCircle,
   ShieldAlert,
   Sparkles,
@@ -113,37 +113,52 @@ export const AppHeader: FC = () => {
   return (
     <>
       <header className="pl-header">
-        <Link to="/" className="pl-header-brand" title="TacticalLens Home">
-          <div
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: 'var(--radius-md)',
-              background: 'linear-gradient(135deg, var(--color-pitch), var(--color-pitch-dark))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 12px var(--color-pitch-glow)',
-              color: 'var(--text-inverse)',
-              flexShrink: 0,
-            }}
+        <div className="pl-header-left">
+          <button
+            ref={toggleBtnRef}
+            type="button"
+            className={`pl-header-menu-toggle${drawerOpen ? ' is-open' : ''}`}
+            onClick={() => setDrawerOpen((prev) => !prev)}
+            aria-expanded={drawerOpen}
+            aria-controls="workspace-left-drawer"
+            aria-label={drawerOpen ? 'Close navigation panel' : 'Open navigation panel'}
+            title={drawerOpen ? 'Collapse navigation panel' : 'Expand navigation panel'}
           >
-            <ShieldAlert size={17} />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
-            <span
+            {drawerOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+          </button>
+
+          <Link to="/" className="pl-header-brand" title="TacticalLens Home">
+            <div
               style={{
-                fontSize: '1.025rem',
-                fontWeight: 700,
-                letterSpacing: '-0.02em',
-                color: 'var(--text-primary)',
+                width: '32px',
+                height: '32px',
+                borderRadius: 'var(--radius-md)',
+                background: 'linear-gradient(135deg, var(--color-pitch), var(--color-pitch-dark))',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 0 12px var(--color-pitch-glow)',
+                color: 'var(--text-inverse)',
+                flexShrink: 0,
               }}
             >
-              Tactical<span style={{ color: 'var(--color-pitch-light)' }}>Lens</span>
-            </span>
-            <span className="pl-header-brand-sub">Football AI</span>
-          </div>
-        </Link>
+              <ShieldAlert size={17} />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
+              <span
+                style={{
+                  fontSize: '1.025rem',
+                  fontWeight: 700,
+                  letterSpacing: '-0.02em',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Tactical<span style={{ color: 'var(--color-pitch-light)' }}>Lens</span>
+              </span>
+              <span className="pl-header-brand-sub">Football AI</span>
+            </div>
+          </Link>
+        </div>
 
         <div className="pl-header-right">
           <div className="pl-header-badge-desktop">
@@ -167,32 +182,19 @@ export const AppHeader: FC = () => {
             <Sparkles size={12} />
             <span>Groq AI</span>
           </div>
-
-          <button
-            ref={toggleBtnRef}
-            type="button"
-            className={`pl-header-menu-toggle${drawerOpen ? ' is-open' : ''}`}
-            onClick={() => setDrawerOpen((prev) => !prev)}
-            aria-expanded={drawerOpen}
-            aria-controls="workspace-right-drawer"
-            aria-label={drawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            title={drawerOpen ? 'Close navigation panel' : 'Open navigation panel'}
-          >
-            {drawerOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
-          </button>
         </div>
       </header>
 
       <div
-        className={`pl-right-drawer-backdrop${drawerOpen ? ' is-open' : ''}`}
+        className={`pl-left-drawer-backdrop${drawerOpen ? ' is-open' : ''}`}
         onClick={() => setDrawerOpen(false)}
         aria-hidden="true"
       />
 
       <aside
-        id="workspace-right-drawer"
+        id="workspace-left-drawer"
         ref={drawerRef}
-        className={`pl-right-drawer${drawerOpen ? ' is-open' : ''}`}
+        className={`pl-left-drawer${drawerOpen ? ' is-open' : ''}`}
         aria-hidden={!drawerOpen}
         aria-label="Workspace Menu"
       >

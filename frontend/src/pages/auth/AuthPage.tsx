@@ -285,16 +285,6 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
         </div>
       )}
 
-      {mode === 'login' && locationState?.from && !sessionNotice && (
-        <div className="tl-auth-alert tl-auth-alert-info" role="status">
-          <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
-          <span>
-            Sign in to continue to{' '}
-            <strong style={{ color: 'var(--text-primary)' }}>{locationState.from.pathname}</strong>.
-          </span>
-        </div>
-      )}
-
       {formError && (
         <div className="tl-auth-alert tl-auth-alert-error" role="alert">
           <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />

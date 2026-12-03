@@ -377,6 +377,13 @@ select.pl-input option:checked {
   z-index: 30;
 }
 
+.pl-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
 .pl-header-brand {
   display: flex;
   align-items: center;
@@ -430,7 +437,7 @@ select.pl-input option:checked {
   border-color: rgba(16, 185, 129, 0.35);
 }
 
-.pl-right-drawer-backdrop {
+.pl-left-drawer-backdrop {
   position: fixed;
   inset: 0;
   top: 54px;
@@ -445,29 +452,29 @@ select.pl-input option:checked {
     visibility 220ms ease;
 }
 
-.pl-right-drawer-backdrop.is-open {
+.pl-left-drawer-backdrop.is-open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
 }
 
-.pl-right-drawer {
+.pl-left-drawer {
   position: fixed;
   top: 54px;
-  right: 0;
+  left: 0;
   bottom: 0;
   width: min(304px, 88vw);
   background: rgba(15, 21, 34, 0.98);
   backdrop-filter: blur(14px);
-  border-left: 1px solid var(--border-default);
-  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.48);
+  border-right: 1px solid var(--border-default);
+  box-shadow: 12px 0 32px rgba(0, 0, 0, 0.48);
   z-index: 40;
   display: flex;
   flex-direction: column;
   padding: 16px 14px;
   gap: 12px;
   overflow-y: auto;
-  transform: translateX(102%);
+  transform: translateX(-102%);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -477,7 +484,7 @@ select.pl-input option:checked {
     visibility 260ms ease;
 }
 
-.pl-right-drawer.is-open {
+.pl-left-drawer.is-open {
   transform: translateX(0);
   opacity: 1;
   visibility: visible;
