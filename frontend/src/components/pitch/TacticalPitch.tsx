@@ -351,22 +351,10 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
       }}
     >
       {/* Pitch Header / Quick Controls Toolbar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px',
-          padding: '12px 20px',
-          backgroundColor: '#0a0f18',
-          borderBottom: '1px solid var(--border-subtle)',
-          fontSize: '0.8125rem',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+      <div className="pl-pitch-toolbar">
+        <div className="pl-pitch-legends">
           {/* Attacking Team Legend */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="pl-pitch-legend-item">
             <span
               style={{
                 width: '12px',
@@ -375,20 +363,21 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 backgroundColor: '#0284c7',
                 border: '1px solid #38bdf8',
                 boxShadow: '0 0 6px rgba(56, 189, 248, 0.4)',
+                flexShrink: 0,
               }}
             />
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="pl-pitch-legend-name" title={attackingTeam.name}>
               {attackingTeam.name}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
               ({attackingTeam.formation})
             </span>
           </div>
 
-          <span style={{ color: 'var(--border-strong)' }}>&bull;</span>
+          <span style={{ color: 'var(--border-strong)', flexShrink: 0 }}>&bull;</span>
 
           {/* Defending Team Legend */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="pl-pitch-legend-item">
             <span
               style={{
                 width: '12px',
@@ -397,34 +386,30 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 backgroundColor: '#059669',
                 border: '1px solid #10b981',
                 boxShadow: '0 0 6px rgba(16, 185, 129, 0.4)',
+                flexShrink: 0,
               }}
             />
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="pl-pitch-legend-name" title={defendingTeam.name}>
               {defendingTeam.name}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
               ({defendingTeam.formation})
             </span>
           </div>
         </div>
 
-        {/* Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {hoveredCoords && (
-            <div
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.75rem',
-                color: 'var(--text-secondary)',
-                backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                padding: '4px 8px',
-                borderRadius: 'var(--radius-xs)',
-                marginRight: '4px',
-              }}
-            >
-              x:{hoveredCoords.x.toFixed(1)}m, y:{hoveredCoords.y.toFixed(1)}m
-            </div>
-          )}
+        {/* Action Controls (Fixed-width coordinate/status slot + flex-nowrap controls prevent hover layout shift) */}
+        <div className="pl-pitch-controls">
+          <div
+            className={`pl-pitch-coords-slot${hoveredCoords ? ' is-active' : ''}`}
+            aria-live="off"
+          >
+            {hoveredCoords
+              ? `x:${hoveredCoords.x.toFixed(1)}m, y:${hoveredCoords.y.toFixed(1)}m`
+              : editable
+                ? '105 × 68m Pitch • Drag Players'
+                : '105 × 68m Pitch'}
+          </div>
 
           {/* Orientation Segmented Toggle (Horizontal 105x68 <-> Vertical 68x105) */}
           <div
