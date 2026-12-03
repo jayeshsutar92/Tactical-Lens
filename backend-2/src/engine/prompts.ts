@@ -148,8 +148,17 @@ export function buildAnalysisPrompt(params: {
       '  "opposition_responses": { "recommended_counters": [...], "switch_potential": "...", "third_man_runs": "..." },\n' +
       '  "fan_watch_points": { "what_to_watch_next": "...", "key_duel_to_follow": "...", "tactical_takeaway": "..." },\n' +
       '  "confidence_and_limitations": { "confidence_score": 0.0-1.0, "confidence_level": "High|Medium|Low", "data_sufficiency": "...", "limitations": [...] },\n' +
-      '  "supporting_sources": [ ... ]\n' +
-      '}'
+      '  "supporting_sources": [\n' +
+      '    {\n' +
+      '      "document_title": "Zonal Compactness & Inter-Line Distances in Modern Pressing",\n' +
+      '      "topic": "high_pressing",\n' +
+      '      "author": "Arrigo Sacchi",\n' +
+      '      "publication": "UEFA Pro Coaching Insights",\n' +
+      '      "relevance_score": 0.92\n' +
+      '    }\n' +
+      '  ]\n' +
+      '}\n' +
+      'CRITICAL SCHEMA RULE FOR "supporting_sources": Every element in "supporting_sources" MUST be a JSON object with keys "document_title" (string), "topic" (string), optional "author" (string), optional "publication" (string), and "relevance_score" (number from 0.0 to 1.0). NEVER output plain strings in the "supporting_sources" array.'
   );
 
   return [

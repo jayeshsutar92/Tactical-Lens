@@ -17,13 +17,29 @@ export const analysisQuerySchema = paginationQuerySchema.extend({
   scenario_id: uuidSchema.optional(),
 });
 
-export const sourceCitationSchema = z.object({
+const rawSourceCitationSchema = z.object({
   document_title: z.string(),
   topic: z.string(),
   author: z.string().optional(),
   publication: z.string().optional(),
   relevance_score: z.number(),
 });
+
+/**
+ * Normalizes plain-string source entries returned by LLMs into structured SourceCitation
+ * objects before strict Zod object validation runs.
+ */
+export const sourceCitationSchema = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return {
+      document_title: trimmed.length > 0 ? trimmed : 'Tactical Literature Reference',
+      topic: 'tactical_analysis',
+      relevance_score: 0.75,
+    };
+  }
+  return value;
+}, rawSourceCitationSchema);
 
 export const situationOverviewSchema = z.object({
   match_phase: z.string(),
