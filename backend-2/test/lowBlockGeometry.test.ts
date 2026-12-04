@@ -1,14 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { analyzeLowBlockGeometry } from '../src/services/lowBlockGeometry.js';
 import {
+  PREBUILT_LOW_BLOCK_SCENARIOS,
+  buildPrebuiltLowBlockScenariosForAdmin,
+} from '../src/db/prebuiltLowBlockScenarios.js';
+import { STARTER_SCENARIOS } from '../src/db/starterScenarios.js';
+import {
   FallbackReportEngine,
   ScenarioTool,
   TacticalAgentOrchestrator,
   TacticalEngine,
   ValidationTool,
+  buildAnalysisPrompt,
+  buildFollowUpPrompt,
 } from '../src/engine/index.js';
 import { GroqClient } from '../src/integrations/groqClient.js';
 import { fullTacticalAnalysisReportSchema } from '../src/schemas/analysis.js';
+import { scenarioCreateSchema } from '../src/schemas/scenario.js';
 
 describe('Low-Block ("Haramball") Geometry Engine & Schemas', () => {
   it('computes 5-4-1 low-block compactness, goal-line depth, Zone 14 lockdown, and 1st_BLOCKER / LANE_LOCK', () => {
@@ -250,5 +258,89 @@ describe('Low-Block ("Haramball") Geometry Engine & Schemas', () => {
     expect(report.blockerAssignments).toEqual(spatialMetrics.blockerAssignments);
     expect(report.zone14Control).toEqual(spatialMetrics.zone14Control);
     expect(typeof report.weakSideSwitchAvailable).toBe('boolean');
+  });
+
+  it('assembles low-block tactical mode prompt with compactness, blockers, Zone 14, and preserves pressing prompts', () => {
+    const interScenario = PREBUILT_LOW_BLOCK_SCENARIOS[0];
+    const interSpatial = TacticalEngine.analyzeScenario(interScenario as unknown as Record<string, unknown>);
+    const interValidation = ValidationTool.execute(interScenario as unknown as Record<string, unknown>);
+    const interInfo = ScenarioTool.execute(interScenario as unknown as Record<string, unknown>);
+
+    const lowBlockMessages = buildAnalysisPrompt({
+      scenarioInfo: interInfo,
+      spatialInfo: interSpatial,
+      validationInfo: interValidation,
+      knowledgeChunks: [],
+    });
+
+    const systemMsg = lowBlockMessages.find((m) => m.role === 'system')?.content ?? '';
+    const userMsg = lowBlockMessages.find((m) => m.role === 'user')?.content ?? '';
+
+    expect(systemMsg).toContain('Low-Block / Space-Denial Mode');
+    expect(systemMsg).toContain('NEVER invent player coordinates, distances, or blocker jersey numbers');
+    expect(userMsg).toContain('LOW_BLOCK_SPACE_DENIAL');
+    expect(userMsg).toContain('1st_BLOCKER (Primary Container)');
+    expect(userMsg).toContain('LANE_LOCK Screeners');
+    expect(userMsg).toContain('Zone 14 & Half-Space Lockdown');
+    expect(userMsg).toContain('Weak-Side Switch Availability');
+    expect(userMsg).toContain('LOW-BLOCK TACTICAL EVALUATION FOCUS');
+
+    const followUpMessages = buildFollowUpPrompt({
+      followUpQuestion: 'Why are central passes blocked?',
+      scenarioInfo: interInfo,
+      initialAnalysisSummary: 'Compact 5-4-1 low block.',
+      conversationHistory: [],
+      spatialInfo: interSpatial,
+    });
+    const followUpContext = followUpMessages
+      .filter((m) => m.role === 'system')
+      .map((m) => m.content)
+      .join('\n');
+    expect(followUpContext).toContain('Low-Block Geometry:');
+    expect(followUpContext).toContain('1st_BLOCKER=');
+
+    // Standard high-press scenario keeps standard mode without low-block focus directive
+    const starterHighPress = STARTER_SCENARIOS[0];
+    const hpSpatial = TacticalEngine.analyzeScenario(starterHighPress as unknown as Record<string, unknown>);
+    const hpValidation = ValidationTool.execute(starterHighPress as unknown as Record<string, unknown>);
+    const hpInfo = ScenarioTool.execute(starterHighPress as unknown as Record<string, unknown>);
+
+    const hpMessages = buildAnalysisPrompt({
+      scenarioInfo: hpInfo,
+      spatialInfo: hpSpatial,
+      validationInfo: hpValidation,
+      knowledgeChunks: [],
+    });
+    const hpUserMsg = hpMessages.find((m) => m.role === 'user')?.content ?? '';
+    expect(hpUserMsg).toContain('STANDARD_BLOCK_GEOMETRY');
+    expect(hpUserMsg).not.toContain('LOW-BLOCK TACTICAL EVALUATION FOCUS');
+  });
+
+  it('validates prebuilt low-block scenario fixtures against strict Zod schema and admin-only ownership', () => {
+    expect(PREBUILT_LOW_BLOCK_SCENARIOS.length).toBe(3);
+    expect(STARTER_SCENARIOS.length).toBe(3);
+
+    const adminId = '11111111-1111-4111-8111-111111111111';
+    const records = buildPrebuiltLowBlockScenariosForAdmin(adminId);
+    expect(records).toHaveLength(3);
+
+    for (const template of PREBUILT_LOW_BLOCK_SCENARIOS) {
+      expect(() => scenarioCreateSchema.parse(template)).not.toThrow();
+      const metrics = TacticalEngine.analyzeScenario(template as unknown as Record<string, unknown>);
+      expect(metrics.lowBlockMetrics.is_low_block).toBe(true);
+      expect(metrics.blockerAssignments.primary_blocker).not.toBeNull();
+    }
+
+    for (const rec of records) {
+      expect(rec.user_id).toBe(adminId);
+      expect(rec.is_prepared).toBe(true);
+      expect(rec.match_phase).toBe('low_block');
+    }
+
+    // Atlético 4-4-2 shifted right leaves >18m weak-side switch window on left flank
+    const atleticoMetrics = TacticalEngine.analyzeScenario(
+      PREBUILT_LOW_BLOCK_SCENARIOS[1] as unknown as Record<string, unknown>
+    );
+    expect(atleticoMetrics.weakSideSwitchAvailable).toBe(true);
   });
 });

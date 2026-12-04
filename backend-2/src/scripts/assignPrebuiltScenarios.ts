@@ -3,6 +3,7 @@ import { eq, isNull } from 'drizzle-orm';
 import { config } from '../config/env.js';
 import { analyses, closeDb, db, scenarios, users } from '../db/index.js';
 import { runMigrations } from '../db/migrate.js';
+import { buildPrebuiltLowBlockScenariosForAdmin } from '../db/prebuiltLowBlockScenarios.js';
 import { buildStarterScenariosForUser } from '../db/starterScenarios.js';
 import { hashPassword } from '../utils/auth.js';
 import { logger } from '../utils/logger.js';
@@ -112,14 +113,20 @@ async function assignPrebuiltScenarios(): Promise<void> {
       }
     }
 
-    // Ensure core starter scenarios are present for Admin Parker if running on an empty database
+    // Ensure core starter scenarios + classic low-block pre-built library are present for Admin Parker
     const starterTemplates = buildStarterScenariosForUser(adminUserId, now);
-    const missingStarters = starterTemplates.filter(
-      (starter) => !ownedByTitle.has(normalizeTitle(starter.title))
+    const lowBlockTemplates = buildPrebuiltLowBlockScenariosForAdmin(adminUserId, now);
+    const missingPrebuilts = [...starterTemplates, ...lowBlockTemplates].filter(
+      (prebuilt) => !ownedByTitle.has(normalizeTitle(prebuilt.title))
     );
 
-    if (missingStarters.length > 0) {
-      await tx.insert(scenarios).values(missingStarters);
+    if (missingPrebuilts.length > 0) {
+      await tx.insert(scenarios).values(missingPrebuilts);
+      for (const item of missingPrebuilts) {
+        if (item.id) {
+          ownedByTitle.set(normalizeTitle(item.title), item.id);
+        }
+      }
     }
 
     const totalAdminRows = await tx
@@ -137,7 +144,7 @@ async function assignPrebuiltScenarios(): Promise<void> {
       adminAction,
       transferredCount,
       duplicatesRemoved,
-      missingStartersSeeded: missingStarters.length,
+      missingStartersSeeded: missingPrebuilts.length,
       totalAdminScenarios: totalAdminRows.length,
       remainingUnowned: remainingUnownedRows.length,
     };

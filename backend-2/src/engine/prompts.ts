@@ -6,10 +6,11 @@ export const SYSTEM_TACTICAL_ANALYST =
   'low-block defensive structures ("haramball"), Zone 14 central screening, defender step-out triggers, cover shadows, and spatial geometry.\n\n' +
   'MANDATORY ANALYSIS RULES:\n' +
   '1. Strict Tactical Grounding: Anchor tactical points in established football literature and retrieved theory. Never fabricate tactical concepts.\n' +
-  '2. Deterministic Grounding: Use the deterministic spatial calculations provided (exact distances, pressing vectors, low-block inter-line distances, Zone 14 screening ratios, and identified cover shadows). Do not invent coordinates or player positions.\n' +
-  '3. Anti-Hallucination & Uncertainty: If context validation flags missing data or limitations, communicate uncertainty clearly in your "confidence_and_limitations" section rather than making confident unsupported claims.\n' +
-  '4. Fan Accessibility with Tactical Precision: Your explanations must be clear and intuitive to an ordinary football fan, while preserving professional analytical depth.\n' +
-  '5. JSON Schema Output: You must respond ONLY with a valid JSON object matching the requested schema.\n';
+  '2. Deterministic Grounding: Use ONLY the deterministic spatial calculations provided (exact distances, pressing vectors, low-block inter-line depth, horizontal block width, goal-line depth, Zone 14 lockdown counts, 1st_BLOCKER / LANE_LOCK assignments, outgoing pass classifications, and weakSideSwitchAvailable). NEVER invent player coordinates, distances, or blocker jersey numbers not supplied in the prompt.\n' +
+  '3. Low-Block / Space-Denial Mode: When a scenario presents a compact low block or space-denial shape (lowBlockMetrics active or low_block phase), explicitly analyze: (a) Block Integrity & Compression (vertical line-to-line depth, horizontal width, Zone 14 lockdown), (b) Ball-Carrier Containment (how 1st_BLOCKER delays progression while LANE_LOCK screeners force sterile_open lateral/backward passes), and (c) Trap Triggers & Counter-Block Solutions grounded strictly in the calculated geometry (e.g., weak-side diagonal switches ONLY when weakSideSwitchAvailable is YES, third-man wall passes to drag 1st_BLOCKER, or half-space overloads).\n' +
+  '4. Anti-Hallucination & Uncertainty: If context validation flags missing data or limitations, communicate uncertainty clearly in your "confidence_and_limitations" section rather than making confident unsupported claims.\n' +
+  '5. Fan Accessibility with Tactical Precision: Your explanations must be clear and intuitive to an ordinary football fan, while preserving professional analytical depth.\n' +
+  '6. JSON Schema Output: You must respond ONLY with a valid JSON object matching the requested schema.\n';
 
 export function buildAnalysisPrompt(params: {
   userQuery?: string | null;
@@ -58,29 +59,102 @@ export function buildAnalysisPrompt(params: {
 
   const comp = spatialInfo.compactness || {};
   sections.push(
-    `- Defending Block Compactness: ${comp.vertical_block_length_meters ?? 30}m vertical length x ${comp.horizontal_block_width_meters ?? 40}m horizontal width (Area: ${comp.block_area_sq_meters ?? 1200}m²)`
+    `- Defending Block Compactness: ${comp.vertical_block_length_meters ?? 30}m vertical length x ${comp.horizontal_block_width_meters ?? 40}m horizontal width`
   );
 
   // TacticalLens Specific Low-Block & Zone 14 Metrics
   const lowBlock = spatialInfo.low_block_compactness;
   if (lowBlock) {
     sections.push(
-      `- Low-Block Structure: Classification="${lowBlock.classification}" | Inter-line Vertical Distance=${lowBlock.inter_line_distance_meters}m | Def-Line Avg X=${lowBlock.defensive_line_avg_x}m | Mid-Line Avg X=${lowBlock.midfield_line_avg_x}m`
+      `- Low-Block Structure: Rating="${lowBlock.haramball_rating}" | Classification="${lowBlock.block_classification}" | Inter-line Vertical Distance=${lowBlock.inter_line_distance_meters}m | Def-Line Avg X=${lowBlock.defensive_line_avg_x}m | Mid-Line Avg X=${lowBlock.midfield_line_avg_x}m`
     );
   }
 
   const z14 = spatialInfo.zone14_density;
   if (z14) {
+    const ratioPct = Math.round(Number(z14.central_screening_ratio ?? 0) * 100);
     sections.push(
-      `- Zone 14 Central Density: Defenders in/near Zone 14=${z14.defenders_in_zone14_count} | Central Screening Ratio=${Math.round(z14.screening_ratio * 100)}% | Space Protection Status="${z14.is_zone14_screened ? 'Central Pockets Screened (Forcing Wide Play)' : 'Central Access Vulnerable'}"`
+      `- Zone 14 Central Density: Defenders in Zone 14=${z14.zone14_defenders_count} | Central Screening Ratio=${ratioPct}% | Space Protection Status="${z14.is_zone14_screened ? 'Central Pockets Screened (Forcing Wide Play)' : 'Central Access Vulnerable'}"`
     );
   }
 
   const stepOut = spatialInfo.pressing_trigger_analysis;
   if (stepOut) {
     sections.push(
-      `- Pressing Trigger / Step-Out Mechanics: Step-Out Detected=${stepOut.step_out_detected ? 'YES' : 'NO'}${stepOut.stepping_defender ? ` by ${stepOut.stepping_defender.name} (Delta forward: ${stepOut.step_out_delta_x_meters}m)` : ''} | Adjacent Cover Shift=${stepOut.cover_shift_executed ? 'Cover Shift Executed' : 'Cover Gap Exposed'}`
+      `- Pressing Trigger / Step-Out Mechanics: Step-Out Detected=${stepOut.has_stepped_out ? 'YES' : 'NO'}${stepOut.step_out_player ? ` by ${stepOut.step_out_player} (Delta forward: ${stepOut.step_out_distance_meters}m)` : ''} | Adjacent Cover Shift=${stepOut.rest_defense_covered ? 'Cover Shift Executed' : 'Cover Gap Exposed'}`
     );
+  }
+
+  const lbm = spatialInfo.lowBlockMetrics;
+  const blockers = spatialInfo.blockerAssignments;
+  const z14Control = spatialInfo.zone14Control;
+  const weakSideSwitch = spatialInfo.weakSideSwitchAvailable;
+  const isLowBlockMode = Boolean(
+    lbm?.is_low_block ||
+      lowBlock?.is_low_block ||
+      String(scenarioInfo.match_phase || '').toLowerCase() === 'low_block'
+  );
+
+  if (lbm || blockers || z14Control) {
+    sections.push('\n### DETERMINISTIC LOW-BLOCK ("HARAMBALL") & SPACE-DENIAL METRICS:');
+    sections.push(
+      `- Tactical Mode: ${isLowBlockMode ? 'LOW_BLOCK_SPACE_DENIAL (Compact Containment & Central Lockdown)' : 'STANDARD_BLOCK_GEOMETRY'}`
+    );
+
+    if (lbm) {
+      sections.push(
+        `- Block Integrity & Compression: Vertical Line-to-Line Depth=${lbm.vertical_line_depth_meters}m | Horizontal Width=${lbm.horizontal_block_width_meters}m | Avg Block Depth From Goal=${lbm.avg_block_depth_from_goal_meters}m | Backline Depth From Goal=${lbm.backline_depth_from_goal_meters}m (Defending Goal x=${lbm.defending_goal_x})`
+      );
+      sections.push(
+        `- Weak-Side Switch Availability: weakSideSwitchAvailable=${Boolean(weakSideSwitch)} | Far Flank=${lbm.weak_side_target_flank} | Unscreened Horizontal Width=${lbm.weak_side_unscreened_width_meters}m`
+      );
+    }
+
+    if (z14Control) {
+      sections.push(
+        `- Zone 14 & Half-Space Lockdown: Occupying Zone 14=${z14Control.defenders_occupying_zone14} | Shadowing Zone 14=${z14Control.defenders_shadowing_zone14} | Total Zone 14 Lockdown=${z14Control.total_zone14_lockdown_defenders} | Half-Space Defenders=${z14Control.half_space_defenders_count} | Central Progression Denied=${z14Control.central_progression_denied ? 'YES' : 'NO'}`
+      );
+    }
+
+    if (blockers) {
+      const pb = blockers.primary_blocker;
+      sections.push(
+        pb
+          ? `- 1st_BLOCKER (Primary Container): #${pb.defender_number} ${pb.defender_name} (${pb.defender_role}) at ${pb.distance_to_ball_carrier_meters}m goal-side of ball carrier`
+          : '- 1st_BLOCKER (Primary Container): None positioned directly between ball carrier and goal'
+      );
+
+      const locks = Array.isArray(blockers.lane_locks) ? blockers.lane_locks : [];
+      if (locks.length > 0) {
+        const lockSummaries = locks.map(
+          (lk: Record<string, any>) =>
+            `#${lk.defender_number} ${lk.defender_name} (${lk.defender_role}, ${lk.distance_to_ball_carrier_meters}m) severing [${(lk.blocked_target_players || []).join('; ')}]`
+        );
+        sections.push(`- LANE_LOCK Screeners: ${lockSummaries.join(' | ')}`);
+      } else {
+        sections.push('- LANE_LOCK Screeners: None active on progressive lanes');
+      }
+    }
+
+    const outgoingLanes = Array.isArray(lbm?.outgoing_passing_lanes) ? lbm.outgoing_passing_lanes : [];
+    if (outgoingLanes.length > 0) {
+      sections.push('- Outgoing Passing Lane Classification (Low-Block Geometry):');
+      for (const lane of outgoingLanes.slice(0, 8)) {
+        if (lane.classification === 'blocked' && lane.interception_point) {
+          sections.push(
+            `  * To #${lane.target_player_number} ${lane.target_player_name} (${lane.target_zone}): blocked at (${lane.interception_point.x}, ${lane.interception_point.y}) by #${lane.blocking_defender_number} ${lane.blocking_defender_name} (${lane.distance_meters}m)`
+          );
+        } else if (lane.classification === 'contested') {
+          sections.push(
+            `  * To #${lane.target_player_number} ${lane.target_player_name} (${lane.target_zone}): contested (closingTime=${lane.closing_time_seconds ?? 'N/A'}s, ${lane.distance_meters}m)`
+          );
+        } else {
+          sections.push(
+            `  * To #${lane.target_player_number} ${lane.target_player_name} (${lane.target_zone}): sterile_open (safe lateral/backward circulation, ${lane.distance_meters}m)`
+          );
+        }
+      }
+    }
   }
 
   // Passing lanes and cover shadows
@@ -133,8 +207,19 @@ export function buildAnalysisPrompt(params: {
   const queryText =
     userQuery && userQuery.trim()
       ? userQuery.trim()
-      : 'Provide a comprehensive tactical analysis breakdown of this scenario covering pressing, low-block structure, and transition dynamics.';
+      : isLowBlockMode
+        ? 'Provide a comprehensive low-block space-denial analysis evaluating block integrity, 1st_BLOCKER and LANE_LOCK containment, Zone 14 lockdown, and geometry-grounded counter-block unlocks.'
+        : 'Provide a comprehensive tactical analysis breakdown of this scenario covering pressing, low-block structure, and transition dynamics.';
   sections.push(`"${queryText}"`);
+
+  if (isLowBlockMode) {
+    sections.push(
+      '\n### LOW-BLOCK TACTICAL EVALUATION FOCUS:\n' +
+        '1. Block Integrity & Compression: Cite exact vertical line-to-line depth, horizontal block width, goal-line depth, and Zone 14 central lockdown counts.\n' +
+        '2. Ball-Carrier Containment: Explain how the exact 1st_BLOCKER delays forward carry while LANE_LOCK screeners sever progressive lanes and force sterile_open lateral/backward circulation.\n' +
+        '3. Trap Triggers & Counter-Block Unlocks: Propose tactical unlocks strictly matching the computed geometry (highlight weak-side diagonal switch when weakSideSwitchAvailable is true, third-man wall passes to drag 1st_BLOCKER out of shape, or half-space overloads). Do NOT invent any player numbers, coordinates, or distances.'
+    );
+  }
 
   sections.push(
     '\nProvide your analysis formatted as a JSON object strictly conforming to the FullTacticalAnalysisReport schema:\n' +
@@ -274,6 +359,15 @@ export function buildFollowUpPrompt(params: {
       const pt = spatialInfo.pressing_trigger_analysis;
       contextSections.push(
         `- Pressing Triggers: Step-out: ${pt.has_stepped_out ? 'Yes' : 'No'}, Trigger Player: ${pt.step_out_player || 'None'}, Observation: ${pt.tactical_observation}`
+      );
+    }
+
+    if (spatialInfo.lowBlockMetrics || spatialInfo.blockerAssignments || spatialInfo.zone14Control) {
+      const lbm = spatialInfo.lowBlockMetrics;
+      const pb = spatialInfo.blockerAssignments?.primary_blocker;
+      const z14c = spatialInfo.zone14Control;
+      contextSections.push(
+        `- Low-Block Geometry: Vertical Depth=${lbm?.vertical_line_depth_meters ?? 'N/A'}m, Width=${lbm?.horizontal_block_width_meters ?? 'N/A'}m, 1st_BLOCKER=${pb ? `#${pb.defender_number} ${pb.defender_name} (${pb.distance_to_ball_carrier_meters}m)` : 'None'}, Zone 14 Lockdown=${z14c?.total_zone14_lockdown_defenders ?? 0}, weakSideSwitchAvailable=${Boolean(spatialInfo.weakSideSwitchAvailable)}`
       );
     }
   }
