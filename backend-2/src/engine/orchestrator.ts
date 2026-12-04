@@ -114,8 +114,12 @@ export class TacticalAgentOrchestrator {
         fullTacticalAnalysisReportSchema
       );
 
-      // Ensure citations and validation metadata are properly aligned
+      // Ensure citations, deterministic low-block geometry, and validation metadata are properly aligned
       report.supporting_sources = citations;
+      report.lowBlockMetrics = spatialMetrics.lowBlockMetrics;
+      report.blockerAssignments = spatialMetrics.blockerAssignments;
+      report.zone14Control = spatialMetrics.zone14Control;
+      report.weakSideSwitchAvailable = spatialMetrics.weakSideSwitchAvailable;
       if (!validationData.is_sufficient) {
         report.confidence_and_limitations.confidence_level = validationData.confidence_level || 'Low';
         report.confidence_and_limitations.confidence_score = validationData.confidence_score ?? 0.4;

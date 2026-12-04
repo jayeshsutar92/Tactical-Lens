@@ -48,6 +48,43 @@ export function isWithinPitch(x: number, y: number): boolean {
   return x >= 0.0 && x <= PITCH_LENGTH && y >= 0.0 && y <= PITCH_WIDTH;
 }
 
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export function euclideanDist(p1: Point2D, p2: Point2D): number {
+  return Math.hypot(p1.x - p2.x, p1.y - p2.y);
+}
+
+/**
+ * Calculates perpendicular distance from point (px, py) to line segment (x1, y1)-(x2, y2)
+ * and projection scalar t clamped in [0, 1].
+ */
+export function pointToSegmentDistance(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): { dist: number; t: number } {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const segLenSq = dx * dx + dy * dy;
+
+  if (segLenSq < 1e-6) {
+    return { dist: Math.hypot(px - x1, py - y1), t: 0.0 };
+  }
+
+  const t = ((px - x1) * dx + (py - y1) * dy) / segLenSq;
+  const tClamped = Math.max(0.0, Math.min(1.0, t));
+  const projX = x1 + tClamped * dx;
+  const projY = y1 + tClamped * dy;
+
+  return { dist: Math.hypot(px - projX, py - projY), t: tClamped };
+}
+
 /**
  * Maps 2D pitch coordinates to the standard 18-zone tactical football system.
  */

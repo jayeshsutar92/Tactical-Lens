@@ -244,6 +244,10 @@ export class FallbackReportEngine {
       fan_watch_points: fanPoints,
       confidence_and_limitations: confLimitations,
       supporting_sources: defaultCitations,
+      lowBlockMetrics: spatialInfo.lowBlockMetrics,
+      blockerAssignments: spatialInfo.blockerAssignments,
+      zone14Control: spatialInfo.zone14Control,
+      weakSideSwitchAvailable: spatialInfo.weakSideSwitchAvailable,
     };
 
     // Strict schema parse ensures 100% contract compliance

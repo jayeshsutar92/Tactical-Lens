@@ -1,41 +1,17 @@
-import { get18Zone } from './pitchZones.js';
+import {
+  type Point2D,
+  euclideanDist,
+  get18Zone,
+  pointToSegmentDistance,
+} from './pitchZones.js';
+import {
+  type BlockerAssignments,
+  type LowBlockMetrics,
+  type Zone14Control,
+  analyzeLowBlockGeometry,
+} from '../services/lowBlockGeometry.js';
 
-export interface Point2D {
-  x: number;
-  y: number;
-}
-
-export function euclideanDist(p1: Point2D, p2: Point2D): number {
-  return Math.hypot(p1.x - p2.x, p1.y - p2.y);
-}
-
-/**
- * Calculates perpendicular distance from point (px, py) to line segment (x1, y1)-(x2, y2)
- * and projection scalar t clamped in [0, 1].
- */
-export function pointToSegmentDistance(
-  px: number,
-  py: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number
-): { dist: number; t: number } {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const segLenSq = dx * dx + dy * dy;
-
-  if (segLenSq < 1e-6) {
-    return { dist: Math.hypot(px - x1, py - y1), t: 0.0 };
-  }
-
-  const t = ((px - x1) * dx + (py - y1) * dy) / segLenSq;
-  const tClamped = Math.max(0.0, Math.min(1.0, t));
-  const projX = x1 + tClamped * dx;
-  const projY = y1 + tClamped * dy;
-
-  return { dist: Math.hypot(px - projX, py - projY), t: tClamped };
-}
+export { type Point2D, euclideanDist, pointToSegmentDistance };
 
 // ---------------------------------------------------------------------------
 // Engine Data Types
@@ -117,6 +93,10 @@ export interface TacticalEngineResult {
   low_block_compactness: LowBlockCompactnessMetric;
   zone14_density: Zone14DensityMetric;
   pressing_trigger_analysis: PressingTriggerMetric;
+  lowBlockMetrics: LowBlockMetrics;
+  blockerAssignments: BlockerAssignments;
+  zone14Control: Zone14Control;
+  weakSideSwitchAvailable: boolean;
   open_options: string[];
   summary: string;
 }
@@ -419,6 +399,9 @@ export class TacticalEngine {
     const blockedCount = passingLanes.filter((l) => l.status === 'blocked_by_cover_shadow').length;
     const contestedCount = passingLanes.filter((l) => l.status === 'contested').length;
 
+    // 9. Low-Block ("Haramball") Geometry, Blockers, Zone 14 Lockdown & Weak-Side Switch
+    const lowBlockGeom = analyzeLowBlockGeometry(scenarioData);
+
     const summary =
       `Ball carrier: #${ballCarrier.number} ${ballCarrier.name}. ` +
       `Primary presser: #${primaryPresser?.number ?? ''} ${primaryPresser?.name ?? ''} (${primaryPresser?.distance_to_ball ?? 0}m). ` +
@@ -447,6 +430,10 @@ export class TacticalEngine {
       low_block_compactness: lowBlockCompactness,
       zone14_density: zone14Density,
       pressing_trigger_analysis: pressingTriggerAnalysis,
+      lowBlockMetrics: lowBlockGeom.lowBlockMetrics,
+      blockerAssignments: lowBlockGeom.blockerAssignments,
+      zone14Control: lowBlockGeom.zone14Control,
+      weakSideSwitchAvailable: lowBlockGeom.weakSideSwitchAvailable,
       open_options: openOptions.map((o) => o.target_player),
       summary,
     };

@@ -101,6 +101,72 @@ export const confidenceAndLimitationsSchema = z.object({
   limitations: z.array(z.string()).default([]),
 });
 
+export const lowBlockPassingLaneSchema = z
+  .object({
+    target_player_id: z.string().optional(),
+    target_player_name: z.string(),
+    target_player_number: z.number().int().min(0).max(99),
+    target_zone: z.string(),
+    distance_meters: z.number().min(0),
+    classification: z.enum(['blocked', 'contested', 'sterile_open']),
+    closing_time_seconds: z.number().min(0).nullable().optional(),
+    interception_point: z
+      .object({
+        x: z.number().min(0).max(105),
+        y: z.number().min(0).max(68),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    blocking_defender_id: z.string().nullable().optional(),
+    blocking_defender_number: z.number().int().min(0).max(99).nullable().optional(),
+    blocking_defender_name: z.string().nullable().optional(),
+  })
+  .strict();
+
+export const lowBlockMetricsSchema = z
+  .object({
+    vertical_line_depth_meters: z.number().min(0),
+    horizontal_block_width_meters: z.number().min(0),
+    avg_block_depth_from_goal_meters: z.number().min(0),
+    backline_depth_from_goal_meters: z.number().min(0),
+    defending_goal_x: z.union([z.literal(0), z.literal(105)]),
+    is_low_block: z.boolean(),
+    weak_side_unscreened_width_meters: z.number().min(0),
+    weak_side_target_flank: z.enum(['left', 'right']),
+    outgoing_passing_lanes: z.array(lowBlockPassingLaneSchema).default([]),
+  })
+  .strict();
+
+export const blockerAssignmentItemSchema = z
+  .object({
+    assignment_type: z.enum(['1st_BLOCKER', 'LANE_LOCK']),
+    defender_id: z.string().optional(),
+    defender_number: z.number().int().min(0).max(99),
+    defender_name: z.string(),
+    defender_role: z.string(),
+    distance_to_ball_carrier_meters: z.number().min(0),
+    blocked_target_players: z.array(z.string()).default([]),
+  })
+  .strict();
+
+export const blockerAssignmentsSchema = z
+  .object({
+    primary_blocker: blockerAssignmentItemSchema.nullable(),
+    lane_locks: z.array(blockerAssignmentItemSchema).default([]),
+  })
+  .strict();
+
+export const zone14ControlSchema = z
+  .object({
+    defenders_occupying_zone14: z.number().int().min(0),
+    defenders_shadowing_zone14: z.number().int().min(0),
+    total_zone14_lockdown_defenders: z.number().int().min(0),
+    half_space_defenders_count: z.number().int().min(0),
+    central_progression_denied: z.boolean(),
+  })
+  .strict();
+
 export const fullTacticalAnalysisReportSchema = z.object({
   situation_overview: situationOverviewSchema,
   pressing_strategy: pressingStrategySchema,
@@ -112,6 +178,10 @@ export const fullTacticalAnalysisReportSchema = z.object({
   fan_watch_points: fanWatchPointsSchema,
   confidence_and_limitations: confidenceAndLimitationsSchema,
   supporting_sources: z.array(sourceCitationSchema).default([]),
+  lowBlockMetrics: lowBlockMetricsSchema.optional(),
+  blockerAssignments: blockerAssignmentsSchema.optional(),
+  zone14Control: zone14ControlSchema.optional(),
+  weakSideSwitchAvailable: z.boolean().optional(),
 });
 
 export const conversationMessageSchema = z.object({
@@ -176,6 +246,11 @@ export type ExposedSpaces = z.infer<typeof exposedSpacesSchema>;
 export type OppositionResponses = z.infer<typeof oppositionResponsesSchema>;
 export type FanWatchPoints = z.infer<typeof fanWatchPointsSchema>;
 export type ConfidenceAndLimitations = z.infer<typeof confidenceAndLimitationsSchema>;
+export type LowBlockPassingLaneSchema = z.infer<typeof lowBlockPassingLaneSchema>;
+export type LowBlockMetricsSchema = z.infer<typeof lowBlockMetricsSchema>;
+export type BlockerAssignmentItemSchema = z.infer<typeof blockerAssignmentItemSchema>;
+export type BlockerAssignmentsSchema = z.infer<typeof blockerAssignmentsSchema>;
+export type Zone14ControlSchema = z.infer<typeof zone14ControlSchema>;
 export type FullTacticalAnalysisReport = z.infer<typeof fullTacticalAnalysisReportSchema>;
 
 export type AnalysisQueryInput = z.infer<typeof analysisQuerySchema>;
