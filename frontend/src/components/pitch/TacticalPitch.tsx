@@ -9,15 +9,18 @@ import {
 } from 'react'
 import {
   Grid,
+  Layers,
+  Lock,
   RectangleHorizontal,
   RectangleVertical,
   Route,
+  Shield,
   Tag,
-  Zap,
 } from 'lucide-react'
 import type { BallPosition, Player, TeamTacticalSetup } from '../../types/scenario.ts'
-import type { PassingLaneMetric, SpatialMetrics } from '../../types/analysis.ts'
+import type { AnalysisFocusMode, PassingLaneMetric, SpatialMetrics } from '../../types/analysis.ts'
 import {
+  computeConvexHull,
   computeCoverShadowCones,
   findBallCarrier,
   resolvePassingLanes,
@@ -55,6 +58,7 @@ export interface TacticalPitchProps {
   showLabels?: boolean
   showAnalysisOverlay?: boolean
   showPassingLanes?: boolean
+  analysisFocus?: AnalysisFocusMode
   orientation?: PitchOrientation
   onOrientationChange?: (orientation: PitchOrientation) => void
   spatialMetrics?: SpatialMetrics
@@ -82,6 +86,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   showLabels: initialShowLabels = true,
   showAnalysisOverlay: initialShowAnalysis,
   showPassingLanes: initialShowPassingLanes,
+  analysisFocus,
   orientation: initialOrientation = 'horizontal',
   onOrientationChange,
   spatialMetrics,
@@ -95,9 +100,22 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   const hasAnalysisResult = Boolean(spatialMetrics)
   const passingLanesAvailable = hasAnalysisResult || initialShowPassingLanes === true
 
-  const [showAnalysis, setShowAnalysis] = useState<boolean>(
-    initialShowAnalysis !== undefined ? initialShowAnalysis : hasAnalysisResult,
-  )
+  const effectiveAnalysisFocus: AnalysisFocusMode =
+    analysisFocus ??
+    (spatialMetrics?.lowBlockMetrics?.is_low_block
+      ? 'low_block_space_denial'
+      : 'pressing_triggers')
+  const isLowBlockFocus =
+    hasAnalysisResult &&
+    effectiveAnalysisFocus === 'low_block_space_denial' &&
+    Boolean(spatialMetrics?.lowBlockMetrics)
+
+  const initialOverlayVisible =
+    initialShowAnalysis !== undefined ? initialShowAnalysis : hasAnalysisResult
+
+  const [showBlockHull, setShowBlockHull] = useState<boolean>(initialOverlayVisible)
+  const [showCoverShadows, setShowCoverShadows] = useState<boolean>(initialOverlayVisible)
+  const [showZone14Lockdown, setShowZone14Lockdown] = useState<boolean>(initialOverlayVisible)
   const [showPassingLanes, setShowPassingLanes] = useState<boolean>(
     initialShowPassingLanes !== undefined
       ? initialShowPassingLanes
@@ -105,6 +123,11 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
         ? initialShowAnalysis
         : true,
   )
+  const isBlockHullVisible = hasAnalysisResult && showBlockHull
+  const isCoverShadowsVisible =
+    (hasAnalysisResult || initialShowPassingLanes === true) && showCoverShadows
+  const isZone14LockdownVisible =
+    hasAnalysisResult && showZone14Lockdown && Boolean(spatialMetrics?.zone14Control)
   const isPassingLanesVisible = passingLanesAvailable && showPassingLanes
   const [hoveredCoords, setHoveredCoords] = useState<{ x: number; y: number } | null>(null)
   const [isBallSelected, setIsBallSelected] = useState<boolean>(false)
@@ -328,14 +351,19 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   }, [isPassingLanesVisible, attackingTeam, defendingTeam, ballPosition, spatialMetrics])
 
   const coverShadowCones = useMemo(() => {
-    if (!showAnalysis && !isPassingLanesVisible) return []
+    if (!isCoverShadowsVisible && !isPassingLanesVisible) return []
     return computeCoverShadowCones(defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics)
-  }, [showAnalysis, isPassingLanesVisible, defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics])
+  }, [isCoverShadowsVisible, isPassingLanesVisible, defendingTeam, ballPosition, resolvedPassingLanes, spatialMetrics])
 
   const ballCarrierPlayer = useMemo(() => {
-    if (!showAnalysis && !isPassingLanesVisible) return undefined
+    if (!hasAnalysisResult && !isPassingLanesVisible) return undefined
     return findBallCarrier(attackingTeam, ballPosition, spatialMetrics)
-  }, [showAnalysis, isPassingLanesVisible, attackingTeam, ballPosition, spatialMetrics])
+  }, [hasAnalysisResult, isPassingLanesVisible, attackingTeam, ballPosition, spatialMetrics])
+
+  const defensiveHullPoints = useMemo(() => {
+    if (!isBlockHullVisible || outfieldDefenders.length === 0) return []
+    return computeConvexHull(outfieldDefenders.map((p) => p.position))
+  }, [isBlockHullVisible, outfieldDefenders])
 
   return (
     <div
@@ -465,24 +493,44 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             </button>
           </div>
 
-          {spatialMetrics && (
-            <button
-              type="button"
-              className="pl-btn pl-btn-ghost pl-btn-sm"
-              onClick={() => setShowAnalysis((prev) => !prev)}
-              style={{
-                height: '28px',
-                padding: '4px 8px',
-                fontSize: '0.75rem',
-                color: showAnalysis ? '#f43f5e' : 'var(--text-secondary)',
-                backgroundColor: showAnalysis ? 'rgba(244, 63, 94, 0.12)' : 'transparent',
-                border: showAnalysis ? '1px solid rgba(244, 63, 94, 0.3)' : '1px solid transparent',
-              }}
-              title="Toggle AI Tactical Analysis Layer (Defending Block, Cover Shadows & Pressing Vector)"
-            >
-              <Zap size={14} />
-              <span>Tactical Overlay</span>
-            </button>
+          {hasAnalysisResult && (
+            <>
+              <button
+                type="button"
+                className="pl-btn pl-btn-ghost pl-btn-sm"
+                onClick={() => setShowBlockHull((prev) => !prev)}
+                style={{
+                  height: '28px',
+                  padding: '4px 8px',
+                  fontSize: '0.75rem',
+                  color: showBlockHull ? '#f43f5e' : 'var(--text-secondary)',
+                  backgroundColor: showBlockHull ? 'rgba(244, 63, 94, 0.12)' : 'transparent',
+                  border: showBlockHull ? '1px solid rgba(244, 63, 94, 0.3)' : '1px solid transparent',
+                }}
+                title="Toggle Double-Bank Defensive Block Hull"
+              >
+                <Shield size={14} />
+                <span>Block Hull</span>
+              </button>
+
+              <button
+                type="button"
+                className="pl-btn pl-btn-ghost pl-btn-sm"
+                onClick={() => setShowCoverShadows((prev) => !prev)}
+                style={{
+                  height: '28px',
+                  padding: '4px 8px',
+                  fontSize: '0.75rem',
+                  color: showCoverShadows ? '#fb923c' : 'var(--text-secondary)',
+                  backgroundColor: showCoverShadows ? 'rgba(251, 146, 60, 0.12)' : 'transparent',
+                  border: showCoverShadows ? '1px solid rgba(251, 146, 60, 0.3)' : '1px solid transparent',
+                }}
+                title="Toggle Defender Cover-Shadow Cones"
+              >
+                <Layers size={14} />
+                <span>Cover Shadows</span>
+              </button>
+            </>
           )}
 
           {passingLanesAvailable && (
@@ -502,6 +550,26 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             >
               <Route size={14} />
               <span>Passing Lanes</span>
+            </button>
+          )}
+
+          {hasAnalysisResult && spatialMetrics?.zone14Control && (
+            <button
+              type="button"
+              className="pl-btn pl-btn-ghost pl-btn-sm"
+              onClick={() => setShowZone14Lockdown((prev) => !prev)}
+              style={{
+                height: '28px',
+                padding: '4px 8px',
+                fontSize: '0.75rem',
+                color: showZone14Lockdown ? '#fbbf24' : 'var(--text-secondary)',
+                backgroundColor: showZone14Lockdown ? 'rgba(245, 158, 11, 0.12)' : 'transparent',
+                border: showZone14Lockdown ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid transparent',
+              }}
+              title="Toggle Zone 14 Central Lockdown Indicator"
+            >
+              <Lock size={14} />
+              <span>Zone 14</span>
             </button>
           )}
 
@@ -799,13 +867,16 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             )
           })()}
 
-          {/* Layered Tactical Overlays: 1. Defending Block -> 2. Cover Shadows -> 3. Passing Lines & Pressing Vector */}
+          {/* Layered Tactical Overlays: 1. Double-Bank Hull -> 1b. Zone 14 Lockdown -> 2. Cover Shadows -> 3. Passing Lines & Pressing Vector */}
 
-          {/* 1. Defending Block Compactness Polygon */}
-          {showAnalysis &&
-            spatialMetrics?.compactness &&
+          {/* 1. Double-Bank Compactness Hull / Defending Block Polygon */}
+          {isBlockHullVisible &&
             outfieldDefenders.length > 0 &&
+            (spatialMetrics?.lowBlockMetrics || spatialMetrics?.compactness) &&
             (() => {
+              const projectedHull = defensiveHullPoints.map((pt) =>
+                projectPoint(pt.x, pt.y, orientation),
+              )
               const blockRect = projectRect(
                 minDefX - 1.5,
                 minDefY - 1.5,
@@ -813,43 +884,123 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 Math.max(1, maxDefY - minDefY + 3),
                 orientation,
               )
+              const lbm = spatialMetrics?.lowBlockMetrics
+              const badgeLabel = lbm
+                ? `BLOCK HULL (${lbm.vertical_line_depth_meters}m depth × ${lbm.horizontal_block_width_meters}m width)`
+                : `DEF BLOCK (${spatialMetrics?.compactness?.vertical_block_length_meters ?? 0}m × ${spatialMetrics?.compactness?.horizontal_block_width_meters ?? 0}m)`
+              const anchorX =
+                projectedHull.length > 0
+                  ? Math.min(...projectedHull.map((p) => p.x))
+                  : blockRect.x + 1.2
+              const anchorY =
+                projectedHull.length > 0
+                  ? Math.max(2.2, Math.min(...projectedHull.map((p) => p.y)) - 1.2)
+                  : Math.max(2.2, blockRect.y - 1.0)
+
               return (
                 <g
                   id="defensiveBlockCompactness"
-                  opacity="0.85"
+                  opacity="0.92"
                   style={{ cursor: 'pointer' }}
                   onClick={(e) => {
                     e.stopPropagation()
                     onSelectCompactness?.()
                   }}
                 >
-                  <rect
-                    x={blockRect.x}
-                    y={blockRect.y}
-                    width={blockRect.width}
-                    height={blockRect.height}
-                    rx="2"
-                    fill={selectedCompactness ? 'rgba(244, 63, 94, 0.15)' : 'rgba(244, 63, 94, 0.05)'}
-                    stroke={selectedCompactness ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}
-                    strokeWidth={selectedCompactness ? '0.6' : '0.3'}
-                    strokeDasharray="2,2"
-                  />
+                  {projectedHull.length >= 3 ? (
+                    <polygon
+                      points={projectedHull.map((p) => `${p.x},${p.y}`).join(' ')}
+                      fill={selectedCompactness ? 'rgba(244, 63, 94, 0.18)' : 'rgba(16, 185, 129, 0.08)'}
+                      stroke={selectedCompactness ? '#f43f5e' : 'rgba(56, 189, 248, 0.5)'}
+                      strokeWidth={selectedCompactness ? '0.6' : '0.35'}
+                      strokeDasharray="2.0,1.2"
+                      strokeLinejoin="round"
+                    />
+                  ) : (
+                    <rect
+                      x={blockRect.x}
+                      y={blockRect.y}
+                      width={blockRect.width}
+                      height={blockRect.height}
+                      rx="2"
+                      fill={selectedCompactness ? 'rgba(244, 63, 94, 0.15)' : 'rgba(244, 63, 94, 0.05)'}
+                      stroke={selectedCompactness ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}
+                      strokeWidth={selectedCompactness ? '0.6' : '0.3'}
+                      strokeDasharray="2,2"
+                    />
+                  )}
                   <text
-                    x={blockRect.x + 1.2}
-                    y={Math.max(1.5, blockRect.y - 1.0)}
-                    fill={selectedCompactness ? '#f43f5e' : '#fda4af'}
-                    fontSize="1.2"
-                    fontWeight="600"
+                    x={anchorX}
+                    y={anchorY}
+                    fill={selectedCompactness ? '#f43f5e' : '#7dd3fc'}
+                    fontSize="1.25"
+                    fontWeight="700"
                     fontFamily="var(--font-mono)"
                   >
-                    DEF BLOCK ({spatialMetrics.compactness.vertical_block_length_meters}m &times; {spatialMetrics.compactness.horizontal_block_width_meters}m) - Click to Inspect
+                    {badgeLabel}
                   </text>
                 </g>
               )
             })()}
 
+          {/* 1b. Post-Analysis Zone 14 Lockdown Indicator */}
+          {isZone14LockdownVisible &&
+            spatialMetrics?.zone14Control &&
+            (() => {
+              const goalX = spatialMetrics.lowBlockMetrics?.defending_goal_x ?? 105
+              const z14CanonX = goalX === 0 ? 16.5 : 70.0
+              const z14Rect = projectRect(z14CanonX, 22.67, 18.5, 22.66, orientation)
+              const denied = spatialMetrics.zone14Control.central_progression_denied
+              const lockdownCount = spatialMetrics.zone14Control.total_zone14_lockdown_defenders
+
+              return (
+                <g id="zone14LockdownIndicator" pointerEvents="none">
+                  <rect
+                    x={z14Rect.x}
+                    y={z14Rect.y}
+                    width={z14Rect.width}
+                    height={z14Rect.height}
+                    rx="1.2"
+                    fill={denied ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.08)'}
+                    stroke={denied ? 'rgba(239, 68, 68, 0.55)' : 'rgba(16, 185, 129, 0.45)'}
+                    strokeWidth="0.32"
+                    strokeDasharray="1.4,0.9"
+                  />
+                  <g
+                    transform={`translate(${z14Rect.x + z14Rect.width / 2}, ${
+                      z14Rect.y + z14Rect.height / 2
+                    })`}
+                  >
+                    <rect
+                      x="-9.5"
+                      y="-1.5"
+                      width="19.0"
+                      height="2.8"
+                      rx="0.6"
+                      fill="rgba(7, 11, 18, 0.9)"
+                      stroke={denied ? '#ef4444' : '#10b981'}
+                      strokeWidth="0.2"
+                    />
+                    <text
+                      x="0"
+                      y="0.35"
+                      fill={denied ? '#fca5a5' : '#6ee7b7'}
+                      fontSize="1.05"
+                      fontWeight="700"
+                      textAnchor="middle"
+                      fontFamily="var(--font-mono)"
+                    >
+                      {denied
+                        ? `ZONE 14 LOCKED (${lockdownCount} DEF)`
+                        : `ZONE 14 (${lockdownCount} DEF)`}
+                    </text>
+                  </g>
+                </g>
+              )
+            })()}
+
           {/* 2. Cover Shadows Layer */}
-          {(showAnalysis || isPassingLanesVisible) && coverShadowCones.length > 0 && (
+          {isCoverShadowsVisible && coverShadowCones.length > 0 && (
             <g id="coverShadowsLayer" pointerEvents="none">
               {coverShadowCones.map((cone) => {
                 const aL = projectPoint(cone.apexLeft.x, cone.apexLeft.y, orientation)
@@ -860,9 +1011,9 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                   <polygon
                     key={`shadow-${cone.defenderId}`}
                     points={`${aL.x},${aL.y} ${fL.x},${fL.y} ${fR.x},${fR.y} ${aR.x},${aR.y}`}
-                    fill="rgba(239, 68, 68, 0.12)"
-                    stroke="rgba(239, 68, 68, 0.24)"
-                    strokeWidth="0.18"
+                    fill="rgba(239, 68, 68, 0.13)"
+                    stroke="rgba(239, 68, 68, 0.28)"
+                    strokeWidth="0.2"
                     strokeDasharray="1.0,0.9"
                   />
                 )
@@ -977,7 +1128,9 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           )}
 
           {/* 3b. Primary Pressing Vector Directed Arrow */}
-          {showAnalysis &&
+          {hasAnalysisResult &&
+            !isLowBlockFocus &&
+            showBlockHull &&
             spatialMetrics?.primary_presser &&
             (() => {
               const presserPt = projectPoint(
@@ -1167,15 +1320,34 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               const fill = isGK ? '#a855f7' : '#059669'
               const stroke = isGK ? '#c084fc' : '#10b981'
 
+              const isFirstBlocker = Boolean(
+                isLowBlockFocus &&
+                  spatialMetrics?.blockerAssignments?.primary_blocker &&
+                  (player.id === spatialMetrics.blockerAssignments.primary_blocker.defender_id ||
+                    player.number ===
+                      spatialMetrics.blockerAssignments.primary_blocker.defender_number),
+              )
+
+              const isLaneLock = Boolean(
+                isLowBlockFocus &&
+                  spatialMetrics?.blockerAssignments?.lane_locks?.some(
+                    (lk) => lk.defender_id === player.id || lk.defender_number === player.number,
+                  ),
+              )
+
               const isPrimaryPresser = Boolean(
-                showAnalysis &&
+                hasAnalysisResult &&
+                  !isLowBlockFocus &&
+                  showBlockHull &&
                   spatialMetrics?.primary_presser &&
                   (player.id === spatialMetrics.primary_presser.id ||
                     player.number === spatialMetrics.primary_presser.number),
               )
 
               const isSupportingPresser = Boolean(
-                showAnalysis &&
+                hasAnalysisResult &&
+                  !isLowBlockFocus &&
+                  showBlockHull &&
                   !isPrimaryPresser &&
                   spatialMetrics?.supporting_pressers?.some(
                     (sp) => sp.id === player.id || sp.number === player.number,
@@ -1195,6 +1367,31 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                   {/* Selection Halo */}
                   {isSelected && (
                     <circle cx="0" cy="0" r="3.6" fill="none" stroke="#10b981" strokeWidth="0.3" strokeDasharray="0.8,0.8" />
+                  )}
+
+                  {/* 1st BLOCKER / LANE LOCK Rings (Low-Block Focus) */}
+                  {isFirstBlocker && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="3.25"
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="0.48"
+                      strokeDasharray="1.3,0.55"
+                    />
+                  )}
+
+                  {isLaneLock && !isFirstBlocker && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="3.05"
+                      fill="none"
+                      stroke="#f43f5e"
+                      strokeWidth="0.4"
+                      strokeDasharray="0.9,0.7"
+                    />
                   )}
 
                   {/* Primary Presser Distinctive Halo */}
@@ -1247,6 +1444,55 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                   >
                     {player.number}
                   </text>
+
+                  {/* 1st BLOCKER & LANE LOCK Pills (Upright in both orientations) */}
+                  {isFirstBlocker && (
+                    <g pointerEvents="none">
+                      <rect
+                        x="-5.4"
+                        y="-4.2"
+                        width="10.8"
+                        height="1.8"
+                        rx="0.5"
+                        fill="rgba(217, 119, 6, 0.96)"
+                      />
+                      <text
+                        x="0"
+                        y="-2.9"
+                        fill="#ffffff"
+                        fontSize="0.95"
+                        fontWeight="700"
+                        textAnchor="middle"
+                        fontFamily="var(--font-sans)"
+                      >
+                        1st BLOCKER
+                      </text>
+                    </g>
+                  )}
+
+                  {isLaneLock && !isFirstBlocker && (
+                    <g pointerEvents="none">
+                      <rect
+                        x="-4.9"
+                        y="-4.2"
+                        width="9.8"
+                        height="1.8"
+                        rx="0.5"
+                        fill="rgba(225, 29, 72, 0.95)"
+                      />
+                      <text
+                        x="0"
+                        y="-2.9"
+                        fill="#ffffff"
+                        fontSize="0.95"
+                        fontWeight="700"
+                        textAnchor="middle"
+                        fontFamily="var(--font-sans)"
+                      >
+                        LANE LOCK
+                      </text>
+                    </g>
+                  )}
 
                   {/* Primary Presser Pill */}
                   {isPrimaryPresser && (
@@ -1392,13 +1638,25 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               </span>
             </>
           )}
+          {isLowBlockFocus && spatialMetrics?.weakSideSwitchAvailable && (
+            <>
+              <span>&bull;</span>
+              <span style={{ color: '#38bdf8' }}>
+                Weak-Side Switch:{' '}
+                <strong>
+                  Open ({spatialMetrics.lowBlockMetrics?.weak_side_unscreened_width_meters}m{' '}
+                  {spatialMetrics.lowBlockMetrics?.weak_side_target_flank})
+                </strong>
+              </span>
+            </>
+          )}
           {isPassingLanesVisible && (
             <>
               <span>&bull;</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#34d399' }}>
                   <span style={{ width: '12px', height: '2px', backgroundColor: '#10b981', display: 'inline-block' }} />
-                  Open
+                  {isLowBlockFocus ? 'Sterile Open' : 'Open'}
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#fbbf24' }}>
                   <span

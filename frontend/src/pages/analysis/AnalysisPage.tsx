@@ -21,11 +21,13 @@ import {
   EmptyState,
   LoadingSpinner,
 } from '../../components/common/index.ts'
+import { AnalysisFocusSelector } from '../../components/analysis/index.ts'
 import { TacticalPitch } from '../../components/pitch/index.ts'
 import { useApiQuery } from '../../hooks/useApi.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
 import { analysisService } from '../../api/services/analysis.ts'
 import { saveRecentAnalysis } from '../../utils/recentAnalyses.ts'
+import type { AnalysisFocusMode } from '../../types/analysis.ts'
 import type { ScenarioSummary } from '../../types/scenario.ts'
 
 const SUGGESTED_QUERIES = [
@@ -47,8 +49,14 @@ export const AnalysisPage: FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const scenarioIdParam = searchParams.get('scenario_id')
+  const focusParam = searchParams.get('focus')
 
   const [userSelectedScenarioId, setUserSelectedScenarioId] = useState<string | null>(null)
+  const [userSelectedFocus, setUserSelectedFocus] = useState<AnalysisFocusMode | null>(() =>
+    focusParam === 'low_block_space_denial' || focusParam === 'pressing_triggers'
+      ? focusParam
+      : null,
+  )
   const [userQuery, setUserQuery] = useState('')
   const [selectedFocusAreas, setSelectedFocusAreas] = useState<string[]>([])
   const [isAnalyzing, setIsAnalyzing] = useState(false)
@@ -73,8 +81,15 @@ export const AnalysisPage: FC = () => {
     { enabled: Boolean(selectedScenarioId) },
   )
 
+  const activeFocus: AnalysisFocusMode =
+    userSelectedFocus ??
+    (selectedScenario?.match_phase === 'low_block'
+      ? 'low_block_space_denial'
+      : 'pressing_triggers')
+
   const handleScenarioChange = (id: string) => {
     setUserSelectedScenarioId(id)
+    setUserSelectedFocus(null)
     setSearchParams({ scenario_id: id })
   }
 
@@ -90,11 +105,17 @@ export const AnalysisPage: FC = () => {
     setIsAnalyzing(true)
     setAnalysisError(null)
 
+    const focusLensAreas =
+      activeFocus === 'low_block_space_denial'
+        ? ['low_block', 'space_denial', 'zone_14']
+        : ['pressing_triggers', 'traps']
+    const combinedFocusAreas = Array.from(new Set([...focusLensAreas, ...selectedFocusAreas]))
+
     try {
       const result = await analysisService.createAnalysis({
         scenario_id: selectedScenarioId,
         user_query: userQuery.trim() || undefined,
-        focus_areas: selectedFocusAreas.length > 0 ? selectedFocusAreas : undefined,
+        focus_areas: combinedFocusAreas,
       })
 
       // Archive in recent analyses
@@ -108,8 +129,8 @@ export const AnalysisPage: FC = () => {
         createdAt: result.created_at,
       })
 
-      // Navigate to detailed report & conversation view
-      navigate(`/analysis/${result.id}`)
+      // Navigate to detailed report & conversation view with active focus lens
+      navigate(`/analysis/${result.id}?focus=${activeFocus}`)
     } catch (err) {
       setAnalysisError(
         err instanceof Error ? err.message : 'An error occurred during agent analysis execution.',
@@ -216,6 +237,12 @@ export const AnalysisPage: FC = () => {
               </CardHeader>
               <CardContent>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <AnalysisFocusSelector
+                    value={activeFocus}
+                    onChange={setUserSelectedFocus}
+                    disabled={isAnalyzing}
+                  />
+
                   {/* Custom Prompt Input */}
                   <div>
                     <label htmlFor="user-query-input" style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>

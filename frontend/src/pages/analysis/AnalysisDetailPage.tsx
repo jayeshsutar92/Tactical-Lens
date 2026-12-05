@@ -1,5 +1,5 @@
 import { type FC, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Calendar,
@@ -25,17 +25,24 @@ import {
   LoadingSpinner,
 } from '../../components/common/index.ts'
 import { PitchSelectionExplainer, TacticalPitch } from '../../components/pitch/index.ts'
-import { AnalysisReportView, FollowUpConversation } from '../../components/analysis/index.ts'
+import { AnalysisFocusSelector, AnalysisReportView, FollowUpConversation } from '../../components/analysis/index.ts'
 import { useApiQuery } from '../../hooks/useApi.ts'
 import { analysisService } from '../../api/services/analysis.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
 import { saveRecentAnalysis } from '../../utils/recentAnalyses.ts'
 import type { Player } from '../../types/scenario.ts'
-import type { PassingLaneMetric } from '../../types/analysis.ts'
+import type { AnalysisFocusMode, PassingLaneMetric } from '../../types/analysis.ts'
 
 export const AnalysisDetailPage: FC = () => {
   const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
+  const focusParam = searchParams.get('focus')
   const [activeTab, setActiveTab] = useState<'report' | 'discussion'>('report')
+  const [userSelectedFocus, setUserSelectedFocus] = useState<AnalysisFocusMode | null>(() =>
+    focusParam === 'low_block_space_denial' || focusParam === 'pressing_triggers'
+      ? focusParam
+      : null,
+  )
 
   // Interactive Pitch Selection State
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null)
@@ -261,7 +268,7 @@ export const AnalysisDetailPage: FC = () => {
       {/* Primary Pitch Visualizer with Interactive Selection & Plain-English Explainer */}
       {scenario ? (
         <Card>
-          <CardHeader>
+          <CardHeader style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                 <Badge variant="pitch" icon={<MousePointerClick size={12} />}>
@@ -273,11 +280,25 @@ export const AnalysisDetailPage: FC = () => {
                 Tactical Pitch &amp; Spatial Movements
               </CardTitle>
             </div>
-            <Link to={`/scenarios/${scenario.id}`}>
-              <Button variant="ghost" size="sm" icon={<Compass size={14} />}>
-                Scenario Lineups
-              </Button>
-            </Link>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <AnalysisFocusSelector
+                value={
+                  userSelectedFocus ??
+                  (analysis.spatial_metrics?.lowBlockMetrics?.is_low_block ||
+                  analysis.analysis?.lowBlockMetrics?.is_low_block ||
+                  scenario.match_phase === 'low_block'
+                    ? 'low_block_space_denial'
+                    : 'pressing_triggers')
+                }
+                onChange={setUserSelectedFocus}
+                compact
+              />
+              <Link to={`/scenarios/${scenario.id}`}>
+                <Button variant="ghost" size="sm" icon={<Compass size={14} />}>
+                  Scenario Lineups
+                </Button>
+              </Link>
+            </div>
           </CardHeader>
           <CardContent style={{ padding: '0 16px 16px 16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <TacticalPitch
@@ -285,6 +306,14 @@ export const AnalysisDetailPage: FC = () => {
               defendingTeam={scenario.defending_team}
               ballPosition={scenario.ball_position}
               spatialMetrics={analysis.spatial_metrics}
+              analysisFocus={
+                userSelectedFocus ??
+                (analysis.spatial_metrics?.lowBlockMetrics?.is_low_block ||
+                analysis.analysis?.lowBlockMetrics?.is_low_block ||
+                scenario.match_phase === 'low_block'
+                  ? 'low_block_space_denial'
+                  : 'pressing_triggers')
+              }
               showAnalysisOverlay={true}
               height="500px"
               selectedPlayerId={selectedPlayer?.id}

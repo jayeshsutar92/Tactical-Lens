@@ -21,9 +21,11 @@ import {
   Input,
   LoadingSpinner,
 } from '../../components/common/index.ts'
+import { AnalysisFocusSelector } from '../../components/analysis/index.ts'
 import { PlayerInspector, TacticalPitch } from '../../components/pitch/index.ts'
 import { useApiMutation, useApiQuery } from '../../hooks/useApi.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
+import type { AnalysisFocusMode } from '../../types/analysis.ts'
 import type {
   BallPosition,
   MatchContext,
@@ -106,6 +108,9 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
   const [tacticalSituation, setTacticalSituation] = useState<string>(
     () => initialScenario?.tactical_situation ?? 'Opponent Build-Up from Deep Defensive Third',
   )
+  const [analysisFocus, setAnalysisFocus] = useState<AnalysisFocusMode>(() =>
+    initialScenario?.match_phase === 'low_block' ? 'low_block_space_denial' : 'pressing_triggers',
+  )
 
   // Team Setups: STRICT SPATIAL INTEGRITY
   // Preserves exact player (x, y) coordinates, squad numbers, roles, and names verbatim
@@ -149,6 +154,9 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
     setTitle(initialScenario.title)
     setDescription(initialScenario.description ?? '')
     setMatchPhase(initialScenario.match_phase as MatchPhase)
+    setAnalysisFocus(
+      initialScenario.match_phase === 'low_block' ? 'low_block_space_denial' : 'pressing_triggers',
+    )
     setTacticalSituation(initialScenario.tactical_situation)
     setAttackingTeam(initialScenario.attacking_team)
     setDefendingTeam(initialScenario.defending_team)
@@ -406,14 +414,14 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
       if (options.mode === 'update' && editScenarioId) {
         const updated = await updateScenarioMutation({ id: editScenarioId, payload })
         if (options.andAnalyze) {
-          navigate(`/analysis?scenario_id=${updated.id}`)
+          navigate(`/analysis?scenario_id=${updated.id}&focus=${analysisFocus}`)
         } else {
           navigate(`/scenarios/${updated.id}`)
         }
       } else {
         const created = await submitScenario(payload)
         if (options.andAnalyze) {
-          navigate(`/analysis?scenario_id=${created.id}`)
+          navigate(`/analysis?scenario_id=${created.id}&focus=${analysisFocus}`)
         } else {
           navigate(`/scenarios/${created.id}`)
         }
@@ -698,9 +706,17 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
                   <CustomSelect
                     label="Match Phase"
                     value={matchPhase}
-                    onChange={(val) => setMatchPhase(val as MatchPhase)}
+                    onChange={(val) => {
+                      const nextPhase = val as MatchPhase
+                      setMatchPhase(nextPhase)
+                      if (nextPhase === 'low_block') {
+                        setAnalysisFocus('low_block_space_denial')
+                      }
+                    }}
                     options={MATCH_PHASE_OPTIONS}
                   />
+
+                  <AnalysisFocusSelector value={analysisFocus} onChange={setAnalysisFocus} />
 
                   <div className="pl-field-group">
                     <label className="pl-label">Tactical Narrative (Description)</label>

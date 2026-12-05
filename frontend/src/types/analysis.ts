@@ -66,6 +66,57 @@ export interface ConfidenceAndLimitations {
   limitations: string[]
 }
 
+export type AnalysisFocusMode = 'pressing_triggers' | 'low_block_space_denial'
+
+export interface LowBlockPassingLane {
+  target_player_id?: string
+  target_player_name: string
+  target_player_number: number
+  target_zone: string
+  distance_meters: number
+  classification: 'blocked' | 'contested' | 'sterile_open'
+  closing_time_seconds: number | null
+  interception_point: { x: number; y: number } | null
+  blocking_defender_id: string | null
+  blocking_defender_number: number | null
+  blocking_defender_name: string | null
+}
+
+export interface LowBlockMetrics {
+  vertical_line_depth_meters: number
+  horizontal_block_width_meters: number
+  avg_block_depth_from_goal_meters: number
+  backline_depth_from_goal_meters: number
+  defending_goal_x: 0 | 105
+  is_low_block: boolean
+  weak_side_unscreened_width_meters: number
+  weak_side_target_flank: 'left' | 'right'
+  outgoing_passing_lanes: LowBlockPassingLane[]
+}
+
+export interface BlockerAssignmentItem {
+  assignment_type: '1st_BLOCKER' | 'LANE_LOCK'
+  defender_id?: string
+  defender_number: number
+  defender_name: string
+  defender_role: string
+  distance_to_ball_carrier_meters: number
+  blocked_target_players: string[]
+}
+
+export interface BlockerAssignments {
+  primary_blocker: BlockerAssignmentItem | null
+  lane_locks: BlockerAssignmentItem[]
+}
+
+export interface Zone14Control {
+  defenders_occupying_zone14: number
+  defenders_shadowing_zone14: number
+  total_zone14_lockdown_defenders: number
+  half_space_defenders_count: number
+  central_progression_denied: boolean
+}
+
 export interface FullTacticalAnalysisReport {
   situation_overview: SituationOverview
   pressing_strategy: PressingStrategy
@@ -77,6 +128,10 @@ export interface FullTacticalAnalysisReport {
   fan_watch_points: FanWatchPoints
   confidence_and_limitations: ConfidenceAndLimitations
   supporting_sources: SourceCitation[]
+  lowBlockMetrics?: LowBlockMetrics
+  blockerAssignments?: BlockerAssignments
+  zone14Control?: Zone14Control
+  weakSideSwitchAvailable?: boolean
 }
 
 export interface AnalysisCreateRequest {
@@ -139,6 +194,26 @@ export interface SpatialMetrics {
     open: number
   }
   compactness?: CompactnessMetric
+  low_block_compactness?: {
+    defensive_line_avg_x: number
+    midfield_line_avg_x: number
+    inter_line_distance_meters: number
+    is_low_block: boolean
+    block_classification: string
+    haramball_rating: string
+  }
+  zone14_density?: {
+    zone14_defenders_count: number
+    defensive_pocket_defenders_count: number
+    central_screening_ratio: number
+    is_zone14_screened: boolean
+    forces_play_wide: boolean
+    description: string
+  }
+  lowBlockMetrics?: LowBlockMetrics
+  blockerAssignments?: BlockerAssignments
+  zone14Control?: Zone14Control
+  weakSideSwitchAvailable?: boolean
   open_options?: string[]
 }
 
