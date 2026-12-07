@@ -379,7 +379,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       authRateLimiter.resetKey('127.0.0.1');
       const emailSpy = vi
         .spyOn(EmailService, 'sendPasswordResetEmail')
-        .mockResolvedValue({ messageId: 'mock-resend-id' });
+        .mockResolvedValue({ messageId: 'mock-brevo-id' });
 
       try {
         // Non-existent email
@@ -483,7 +483,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       authRateLimiter.resetKey('127.0.0.1');
       const emailSpy = vi
         .spyOn(EmailService, 'sendPasswordResetEmail')
-        .mockResolvedValue({ messageId: 'mock-resend-id' });
+        .mockResolvedValue({ messageId: 'mock-brevo-id' });
 
       try {
         const res = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {

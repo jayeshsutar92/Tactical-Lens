@@ -1,4 +1,3 @@
-import { Resend } from 'resend';
 import { config } from '../config/env.js';
 import { AppError, ConfigurationError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -9,7 +8,13 @@ export interface SendPasswordResetEmailInput {
   resetUrl: string;
 }
 
-const DEFAULT_FROM_ADDRESS = 'TacticalLens <onboarding@resend.dev>';
+const BREVO_SMTP_EMAIL_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const BREVO_REQUEST_TIMEOUT_MS = 10_000;
+
+interface BrevoErrorPayload {
+  code?: unknown;
+  message?: unknown;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -96,42 +101,81 @@ function buildResetEmailText(recipientName: string, resetUrl: string): string {
   ].join('\n');
 }
 
+function extractBrevoErrorDetails(rawBody: string): { brevoCode?: string; brevoMessage?: string } {
+  if (!rawBody) return {};
+  try {
+    const parsed = JSON.parse(rawBody) as BrevoErrorPayload;
+    return {
+      brevoCode: typeof parsed.code === 'string' ? parsed.code : undefined,
+      brevoMessage: typeof parsed.message === 'string' ? parsed.message : undefined,
+    };
+  } catch {
+    return { brevoMessage: rawBody.slice(0, 200) };
+  }
+}
+
 export class EmailService {
   /**
-   * Dispatches a password reset link via Resend.
-   * Falls back to server-side console warning in non-production environments only when RESEND_API_KEY is unset.
+   * Dispatches a password reset link via Brevo's transactional email API.
+   * Falls back to a server-side console warning in non-production environments only when BREVO_API_KEY is unset.
    */
   public static async sendPasswordResetEmail(
     input: SendPasswordResetEmailInput
   ): Promise<{ messageId: string }> {
-    const apiKey = config.resendApiKey.trim();
+    const apiKey = config.brevoApiKey.trim();
+    const senderEmail = config.brevoSenderEmail.trim();
+    const senderName = config.brevoSenderName.trim() || 'TacticalLens';
 
     if (!apiKey) {
       if (config.env === 'production') {
-        throw new ConfigurationError('RESEND_API_KEY is not configured for password reset delivery.');
+        throw new ConfigurationError('BREVO_API_KEY is not configured for password reset delivery.');
       }
 
       logger.warn(
-        '[EmailService] RESEND_API_KEY is not set; printing password reset link to server console (development fallback only).',
+        '[EmailService] BREVO_API_KEY is not set; printing password reset link to server console (development fallback only).',
         { to: input.to, resetUrl: input.resetUrl }
       );
       return { messageId: 'dev-console-fallback' };
     }
 
-    const resend = new Resend(apiKey);
-    const { data, error } = await resend.emails.send({
-      from: DEFAULT_FROM_ADDRESS,
-      to: [input.to],
-      subject: 'Reset your TacticalLens password',
-      html: buildResetEmailHtml(input.recipientName, input.resetUrl),
-      text: buildResetEmailText(input.recipientName, input.resetUrl),
-    });
+    if (!senderEmail) {
+      throw new ConfigurationError('BREVO_SENDER_EMAIL is not configured for password reset delivery.');
+    }
 
-    if (error) {
-      logger.error('[EmailService] Resend failed to send password reset email.', {
+    const recipientLabel = input.recipientName.trim() || 'Coach';
+    const payload = {
+      sender: {
+        name: senderName,
+        email: senderEmail,
+      },
+      to: [
+        {
+          email: input.to,
+          name: recipientLabel,
+        },
+      ],
+      subject: 'Reset your TacticalLens password',
+      htmlContent: buildResetEmailHtml(input.recipientName, input.resetUrl),
+      textContent: buildResetEmailText(input.recipientName, input.resetUrl),
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(BREVO_SMTP_EMAIL_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          'api-key': apiKey,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(BREVO_REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      logger.error('[EmailService] Network or timeout failure while calling Brevo SMTP API.', {
         to: input.to,
-        errorName: error.name,
-        errorMessage: error.message,
+        errorName: err instanceof Error ? err.name : 'UnknownError',
+        errorMessage: err instanceof Error ? err.message : 'Request failed',
       });
       throw new AppError(
         'Failed to deliver password reset email. Please try again later.',
@@ -140,6 +184,23 @@ export class EmailService {
       );
     }
 
-    return { messageId: data?.id ?? 'sent' };
+    if (!response.ok) {
+      const rawErrorBody = await response.text().catch(() => '');
+      const { brevoCode, brevoMessage } = extractBrevoErrorDetails(rawErrorBody);
+      logger.error('[EmailService] Brevo returned a non-2xx response for password reset email.', {
+        to: input.to,
+        status: response.status,
+        brevoCode,
+        brevoMessage,
+      });
+      throw new AppError(
+        'Failed to deliver password reset email. Please try again later.',
+        502,
+        'EMAIL_DELIVERY_ERROR'
+      );
+    }
+
+    const data = (await response.json().catch(() => ({}))) as { messageId?: string };
+    return { messageId: typeof data.messageId === 'string' && data.messageId ? data.messageId : 'sent' };
   }
 }
