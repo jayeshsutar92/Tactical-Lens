@@ -27,6 +27,7 @@ import type {
 } from '../schemas/auth.js';
 import { BadRequestError, ConflictError, UnauthorizedError } from '../utils/errors.js';
 import { config } from '../config/env.js';
+import { EmailService } from './emailService.js';
 
 export class AuthService {
   /**
@@ -284,50 +285,62 @@ export class AuthService {
    * Creates a single-use cryptographically random password reset token and saves its SHA-256 hash.
    * Always returns a generic confirmation message to prevent email enumeration.
    */
-  public static async forgotPassword(email: string): Promise<{
-    message: string;
-    resetToken?: string;
-  }> {
+  public static async forgotPassword(email: string): Promise<{ message: string }> {
     const rows = await db
-      .select({ id: users.id })
+      .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
       .where(and(eq(users.email, email), eq(users.is_active, true)))
       .limit(1);
 
     const user = rows[0];
     const genericMessage =
-      'If an account with that email exists, password reset instructions have been generated.';
+      'If an account with that email exists, a password reset link has been sent.';
 
     if (!user) {
       return { message: genericMessage };
     }
-
-    // Invalidate existing unused reset tokens for this user
-    await db
-      .update(passwordResetTokens)
-      .set({ is_used: true })
-      .where(eq(passwordResetTokens.user_id, user.id));
 
     const rawToken = generateRandomToken();
     const tokenHash = hashToken(rawToken);
     const now = new Date().toISOString();
     // Expiration: 20 minutes
     const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+    const tokenId = crypto.randomUUID();
+    const resetUrl = `${config.frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
 
-    await db.insert(passwordResetTokens).values({
-      id: crypto.randomUUID(),
-      user_id: user.id,
-      token_hash: tokenHash,
-      expires_at: expiresAt,
-      is_used: false,
-      created_at: now,
+    await db.transaction(async (tx) => {
+      // Invalidate existing unused reset tokens for this user
+      await tx
+        .update(passwordResetTokens)
+        .set({ is_used: true })
+        .where(eq(passwordResetTokens.user_id, user.id));
+
+      await tx.insert(passwordResetTokens).values({
+        id: tokenId,
+        user_id: user.id,
+        token_hash: tokenHash,
+        expires_at: expiresAt,
+        is_used: false,
+        created_at: now,
+      });
     });
 
-    return {
-      message: genericMessage,
-      // Only expose rawToken in non-production environments to allow test runners and local development validation
-      resetToken: config.env === 'production' ? undefined : rawToken,
-    };
+    try {
+      await EmailService.sendPasswordResetEmail({
+        to: user.email,
+        recipientName: user.name,
+        resetUrl,
+      });
+    } catch (err) {
+      // Consume the token if delivery fails so an un-delivered token does not remain valid
+      await db
+        .update(passwordResetTokens)
+        .set({ is_used: true })
+        .where(eq(passwordResetTokens.id, tokenId));
+      throw err;
+    }
+
+    return { message: genericMessage };
   }
 
   /**
@@ -349,27 +362,33 @@ export class AuthService {
       throw new BadRequestError('Password reset token is invalid or has expired.');
     }
 
-    // Mark reset token as consumed
-    await db
-      .update(passwordResetTokens)
-      .set({ is_used: true })
-      .where(eq(passwordResetTokens.id, resetRecord.id));
-
-    // Hash new password
+    // Hash new password outside the database transaction to avoid holding locks during bcrypt
     const hashedPassword = await hashPassword(newPassword);
     const now = new Date().toISOString();
 
-    // Update user password
-    await db
-      .update(users)
-      .set({ password_hash: hashedPassword, updated_at: now })
-      .where(eq(users.id, resetRecord.user_id));
+    await db.transaction(async (tx) => {
+      // Atomically claim and burn the reset token so concurrent requests cannot reuse it
+      const claimed = await tx
+        .update(passwordResetTokens)
+        .set({ is_used: true })
+        .where(and(eq(passwordResetTokens.id, resetRecord.id), eq(passwordResetTokens.is_used, false)))
+        .returning({ id: passwordResetTokens.id });
 
-    // Invalidate all active refresh tokens for the user
-    await db
-      .update(refreshTokens)
-      .set({ is_revoked: true })
-      .where(eq(refreshTokens.user_id, resetRecord.user_id));
+      if (claimed.length === 0) {
+        throw new BadRequestError('Password reset token is invalid or has expired.');
+      }
+
+      await tx
+        .update(users)
+        .set({ password_hash: hashedPassword, updated_at: now })
+        .where(eq(users.id, resetRecord.user_id));
+
+      // Invalidate all active refresh tokens for the user
+      await tx
+        .update(refreshTokens)
+        .set({ is_revoked: true })
+        .where(eq(refreshTokens.user_id, resetRecord.user_id));
+    });
 
     return {
       message: 'Password has been successfully updated. You may now log in with your new credentials.',

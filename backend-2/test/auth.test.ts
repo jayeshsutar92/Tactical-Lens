@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'http';
 import { createApp } from '../src/app.js';
-import { db, users, scenarios } from '../src/db/index.js';
-import { eq, or, like } from 'drizzle-orm';
+import { db, users, scenarios, passwordResetTokens } from '../src/db/index.js';
+import { eq, or, like, desc } from 'drizzle-orm';
 import { authRateLimiter, globalApiLimiter } from '../src/middleware/rateLimiters.js';
 import { ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../src/utils/cookies.js';
+import { EmailService } from '../src/services/emailService.js';
+import { hashToken } from '../src/utils/auth.js';
+import { config } from '../src/config/env.js';
 
 describe('Authentication & Authorization Integration Suite', () => {
   let server: Server;
@@ -372,68 +375,141 @@ describe('Authentication & Authorization Integration Suite', () => {
   // 6. PASSWORD RESET FLOW
   // =========================================================================
   describe('Password Reset Flow (forgot-password & reset-password)', () => {
-    it('returns generic confirmation on forgot-password without revealing user existence', async () => {
+    it('sends reset email via EmailService without exposing tokens, stores SHA-256 hash, enforces single-use', async () => {
       authRateLimiter.resetKey('127.0.0.1');
+      const emailSpy = vi
+        .spyOn(EmailService, 'sendPasswordResetEmail')
+        .mockResolvedValue({ messageId: 'mock-resend-id' });
 
-      // Non-existent email
-      const resNonExistent = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'nobody_here@example.com' }),
-      });
-      expect(resNonExistent.status).toBe(200);
-      const nonExistentData = await resNonExistent.json();
-      expect(nonExistentData.message).toContain('If an account with that email exists');
+      try {
+        // Non-existent email
+        const resNonExistent = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'nobody_here@example.com' }),
+        });
+        expect(resNonExistent.status).toBe(200);
+        const nonExistentData = await resNonExistent.json();
+        expect(nonExistentData.message).toBe(
+          'If an account with that email exists, a password reset link has been sent.'
+        );
+        expect(nonExistentData.resetToken).toBeUndefined();
+        expect(emailSpy).not.toHaveBeenCalled();
 
-      // Valid email
-      const resValid = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: testUserA.email }),
-      });
-      expect(resValid.status).toBe(200);
-      const validData = await resValid.json();
-      expect(validData.message).toContain('If an account with that email exists');
-      expect(validData.resetToken).toBeDefined(); // Exposed only in non-production for testing
+        // Valid email
+        const resValid = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: testUserA.email }),
+        });
+        expect(resValid.status).toBe(200);
+        const validData = await resValid.json();
+        expect(validData.message).toBe(
+          'If an account with that email exists, a password reset link has been sent.'
+        );
+        expect(validData.resetToken).toBeUndefined();
+        expect(emailSpy).toHaveBeenCalledTimes(1);
 
-      const resetToken = validData.resetToken;
-      const newPassword = 'NewTactical@Password2026!';
+        const dispatched = emailSpy.mock.calls[0][0];
+        expect(dispatched.to).toBe(testUserA.email);
+        expect(dispatched.resetUrl.startsWith(`${config.frontendUrl}/reset-password?token=`)).toBe(true);
 
-      // Test reset password with weak password
-      const weakReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: resetToken, new_password: 'short' }),
-      });
-      expect(weakReset.status).toBe(422);
+        const rawToken = new URL(dispatched.resetUrl).searchParams.get('token');
+        expect(rawToken).toBeTruthy();
 
-      // Successfully reset password
-      const successReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: resetToken, new_password: newPassword }),
-      });
-      expect(successReset.status).toBe(200);
+        const [storedToken] = await db
+          .select()
+          .from(passwordResetTokens)
+          .where(eq(passwordResetTokens.user_id, userATokens.userId))
+          .orderBy(desc(passwordResetTokens.created_at))
+          .limit(1);
 
-      // Verify old password fails
-      const oldLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: testUserA.email, password: testUserA.password }),
-      });
-      expect(oldLogin.status).toBe(401);
+        expect(storedToken).toBeDefined();
+        expect(storedToken.is_used).toBe(false);
+        expect(storedToken.token_hash).toBe(hashToken(rawToken!));
+        expect(storedToken.token_hash).not.toBe(rawToken);
 
-      // Verify new password succeeds
-      const newLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: testUserA.email, password: newPassword }),
-      });
-      expect(newLogin.status).toBe(200);
-      const newLoginData = await newLogin.json();
-      userATokens.accessToken = newLoginData.access_token;
-      userATokens.refreshToken = newLoginData.refresh_token;
-      testUserA.password = newPassword;
+        const newPassword = 'NewTactical@Password2026!';
+
+        // Test reset password with weak password
+        const weakReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rawToken, new_password: 'short' }),
+        });
+        expect(weakReset.status).toBe(422);
+
+        // Successfully reset password
+        const successReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rawToken, new_password: newPassword }),
+        });
+        expect(successReset.status).toBe(200);
+
+        // Reusing a consumed token must be rejected (single-use)
+        const reusedReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rawToken, new_password: 'AnotherValid@Password2026!' }),
+        });
+        expect(reusedReset.status).toBe(400);
+
+        // Verify old password fails
+        const oldLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: testUserA.email, password: testUserA.password }),
+        });
+        expect(oldLogin.status).toBe(401);
+
+        // Verify new password succeeds
+        const newLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: testUserA.email, password: newPassword }),
+        });
+        expect(newLogin.status).toBe(200);
+        const newLoginData = await newLogin.json();
+        userATokens.accessToken = newLoginData.access_token;
+        userATokens.refreshToken = newLoginData.refresh_token;
+        testUserA.password = newPassword;
+      } finally {
+        emailSpy.mockRestore();
+      }
+    });
+
+    it('rejects expired password reset tokens with 400', async () => {
+      authRateLimiter.resetKey('127.0.0.1');
+      const emailSpy = vi
+        .spyOn(EmailService, 'sendPasswordResetEmail')
+        .mockResolvedValue({ messageId: 'mock-resend-id' });
+
+      try {
+        const res = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: testUserA.email }),
+        });
+        expect(res.status).toBe(200);
+
+        const rawToken = new URL(emailSpy.mock.calls[0][0].resetUrl).searchParams.get('token')!;
+        const tokenHash = hashToken(rawToken);
+
+        await db
+          .update(passwordResetTokens)
+          .set({ expires_at: new Date(Date.now() - 60_000).toISOString() })
+          .where(eq(passwordResetTokens.token_hash, tokenHash));
+
+        const expiredRes = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rawToken, new_password: 'ExpiredAttempt@Password2026!' }),
+        });
+        expect(expiredRes.status).toBe(400);
+      } finally {
+        emailSpy.mockRestore();
+      }
     });
   });
 

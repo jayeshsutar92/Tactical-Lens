@@ -53,7 +53,6 @@ export interface MeResponse {
 
 export interface ForgotPasswordResponse {
   message: string
-  resetToken?: string
 }
 
 export interface MessageResponse {

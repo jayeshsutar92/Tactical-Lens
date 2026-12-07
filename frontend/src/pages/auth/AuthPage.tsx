@@ -57,12 +57,12 @@ const MODE_COPY: Record<AuthViewMode, { kicker: string; title: string; subtitle:
   'forgot-password': {
     kicker: 'Account Recovery',
     title: 'Forgot your password?',
-    subtitle: 'Enter your registered email address to generate a time-limited reset token.',
+    subtitle: 'Enter your registered email address and we will send you a time-limited reset link.',
   },
   'reset-password': {
     kicker: 'Credential Update',
     title: 'Set a new password',
-    subtitle: 'Verify your reset token and configure a strong new tactical workspace password.',
+    subtitle: 'Choose a strong new password for your TacticalLens workspace account.',
   },
 }
 
@@ -117,15 +117,15 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [resetToken, setResetToken] = useState(urlResetToken)
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const [forgotMessage, setForgotMessage] = useState<string | null>(null)
-  const [devResetToken, setDevResetToken] = useState<string | null>(null)
-  const [resetComplete, setResetComplete] = useState(false)
+
+  const trimmedUrlToken = urlResetToken.trim()
+  const hasValidUrlToken = trimmedUrlToken.length >= 16 && !/\s/.test(trimmedUrlToken)
 
   const copy = MODE_COPY[mode]
 
@@ -215,7 +215,6 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
     try {
       const response = await authService.forgotPassword({ email: email.trim() })
       setForgotMessage(response.message)
-      setDevResetToken(response.resetToken ?? null)
     } catch (err: unknown) {
       setFormError(extractErrorMessage(err, 'Unable to process password reset request.'))
     } finally {
@@ -227,12 +226,12 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
     e.preventDefault()
     setFormError(null)
 
-    const errors: Record<string, string> = {}
-    const trimmedToken = resetToken.trim()
-    if (!trimmedToken) {
-      errors.token = 'Reset token is required.'
+    if (!hasValidUrlToken) {
+      setFormError('Your password reset link is missing or malformed. Please request a new reset link.')
+      return
     }
 
+    const errors: Record<string, string> = {}
     const passErr = validatePasswordComplexity(password)
     if (passErr) errors.password = passErr
 
@@ -249,12 +248,17 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
     setIsSubmitting(true)
     try {
       await authService.resetPassword({
-        token: trimmedToken,
+        token: trimmedUrlToken,
         new_password: password,
       })
-      setResetComplete(true)
+      navigate('/login', { replace: true, state: { resetSuccess: true } })
     } catch (err: unknown) {
-      setFormError(extractErrorMessage(err, 'Invalid or expired password reset token.'))
+      setFormError(
+        extractErrorMessage(
+          err,
+          'This password reset link is invalid, expired, or has already been used.'
+        )
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -437,54 +441,26 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
               <div className="tl-auth-alert tl-auth-alert-success" style={{ marginBottom: 0 }}>
                 <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <div>
-                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Reset Request Submitted</div>
+                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Check Your Inbox</div>
                   <div>{forgotMessage}</div>
+                  <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '6px' }}>
+                    The link expires in 20 minutes and can be used once. If you do not see it, check your spam folder.
+                  </div>
                 </div>
               </div>
-
-              {devResetToken && (
-                <div
-                  className="tl-auth-alert tl-auth-alert-info"
-                  style={{ marginBottom: 0, flexDirection: 'column', gap: '10px' }}
-                >
-                  <div style={{ fontWeight: 600 }}>Development Reset Token Detected</div>
-                  <code
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-canvas)',
-                      color: 'var(--color-pitch-light)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.75rem',
-                      wordBreak: 'break-all',
-                    }}
-                  >
-                    {devResetToken}
-                  </code>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    fullWidth
-                    icon={<KeyRound size={14} />}
-                    onClick={() =>
-                      onSwitchMode('reset-password', `?token=${encodeURIComponent(devResetToken)}`)
-                    }
-                  >
-                    Continue to Reset Password
-                  </Button>
-                </div>
-              )}
 
               <div style={{ display: 'flex', gap: '10px' }}>
                 <Button
                   type="button"
                   variant="secondary"
                   fullWidth
-                  onClick={() => onSwitchMode('reset-password')}
+                  onClick={() => {
+                    setForgotMessage(null)
+                    setFormError(null)
+                    setFieldErrors({})
+                  }}
                 >
-                  Enter Token Manually
+                  Send Another Link
                 </Button>
                 <Button
                   type="button"
@@ -518,7 +494,7 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
                 isLoading={isSubmitting}
                 icon={!isSubmitting ? <KeyRound size={16} /> : undefined}
               >
-                {isSubmitting ? 'Generating Reset Token...' : 'Request Password Reset'}
+                {isSubmitting ? 'Sending Reset Link...' : 'Send Reset Link'}
               </Button>
 
               <div className="tl-auth-footer">
@@ -539,14 +515,14 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
       {/* RESET PASSWORD VIEW */}
       {mode === 'reset-password' && (
         <div>
-          {resetComplete ? (
+          {!hasValidUrlToken ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div className="tl-auth-alert tl-auth-alert-success" style={{ marginBottom: 0 }}>
-                <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div className="tl-auth-alert tl-auth-alert-error" style={{ marginBottom: 0 }} role="alert">
+                <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <div>
-                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Password Updated</div>
+                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Invalid or Missing Reset Link</div>
                   <div>
-                    Your password has been reset and all prior sessions were revoked for security.
+                    This password reset link is missing a valid security token or appears incomplete. Please request a new reset link via email.
                   </div>
                 </div>
               </div>
@@ -555,31 +531,24 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
                 variant="primary"
                 size="lg"
                 fullWidth
-                icon={<ArrowRight size={17} />}
-                iconPosition="right"
-                onClick={() => navigate('/login', { state: { resetSuccess: true } })}
+                icon={<KeyRound size={16} />}
+                onClick={() => onSwitchMode('forgot-password')}
               >
-                Proceed to Sign In
+                Request New Reset Link
               </Button>
+              <div className="tl-auth-footer">
+                Remembered your credentials?{' '}
+                <button
+                  type="button"
+                  className="tl-auth-text-link"
+                  onClick={() => onSwitchMode('login')}
+                >
+                  Back to Sign In
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleResetSubmit} noValidate>
-              <Input
-                label="Reset Token"
-                type="text"
-                placeholder="Paste the reset token from your link"
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
-                error={fieldErrors.token}
-                helperText={
-                  urlResetToken
-                    ? 'Reset token pre-filled automatically from your URL.'
-                    : 'Tokens expire 15 minutes after generation.'
-                }
-                icon={<KeyRound size={16} />}
-                disabled={isSubmitting}
-              />
-
               <PasswordInputField
                 label="New Password"
                 autoComplete="new-password"
@@ -614,13 +583,13 @@ const AuthFormPanel: FC<AuthFormPanelProps> = ({
               </Button>
 
               <div className="tl-auth-footer">
-                Need a new token?{' '}
+                Link expired or already used?{' '}
                 <button
                   type="button"
                   className="tl-auth-text-link"
                   onClick={() => onSwitchMode('forgot-password')}
                 >
-                  Request another reset
+                  Request a new reset link
                 </button>
               </div>
             </form>

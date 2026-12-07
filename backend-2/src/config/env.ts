@@ -53,6 +53,8 @@ export const config = {
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'dev-jwt-refresh-secret-tacticallens-token-key-32b',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '15m',
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  frontendUrl: (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, ''),
 } as const;
 
 export type Config = typeof config;
@@ -79,6 +81,9 @@ export function validateProductionConfig(targetEnv = process.env.NODE_ENV): void
     }
     if (!process.env.JWT_REFRESH_SECRET || process.env.JWT_REFRESH_SECRET.trim() === '') {
       missing.push('JWT_REFRESH_SECRET');
+    }
+    if (!process.env.RESEND_API_KEY || process.env.RESEND_API_KEY.trim() === '') {
+      missing.push('RESEND_API_KEY');
     }
 
     if (missing.length > 0) {
