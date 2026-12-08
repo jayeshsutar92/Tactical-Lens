@@ -13,7 +13,8 @@
     "start": "node dist/server.js",
     "serve": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
-    "assign:prebuilt": "tsx src/scripts/assignPrebuiltScenarios.ts"
+    "assign:prebuilt": "tsx src/scripts/assignPrebuiltScenarios.ts",
+    "grant:admin": "tsx src/scripts/grantAdminPrivileges.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

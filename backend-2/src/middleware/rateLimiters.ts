@@ -74,3 +74,25 @@ export const authRateLimiter = rateLimit({
   },
 });
 
+/**
+ * Rate limiter protecting administrative user-management routes.
+ * 60 requests per 15-minute window per IP.
+ */
+export const adminApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  handler: (_req: Request, res: Response): void => {
+    res.status(429).json({
+      success: false,
+      error: {
+        code: 'ADMIN_RATE_LIMIT_EXCEEDED',
+        message: 'Too many administrative requests from this IP. Please try again later.',
+      },
+      detail: 'Too many administrative requests from this IP. Please try again later.',
+    });
+  },
+});
+

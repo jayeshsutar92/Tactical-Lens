@@ -29,8 +29,9 @@ export async function runMigrations(): Promise<void> {
       CREATE INDEX IF NOT EXISTS ix_users_email ON users(email);
     `);
 
-    // 1b. Idempotently add user profile columns to existing users table
+    // 1b. Idempotently add role & user profile columns to existing users table
     await client.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(50) NOT NULL DEFAULT 'user';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile_number VARCHAR(30);
       ALTER TABLE users ADD COLUMN IF NOT EXISTS favorite_club VARCHAR(100);
       ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_role VARCHAR(50);

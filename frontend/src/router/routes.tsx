@@ -1,7 +1,8 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
-import { ProtectedRoute } from '../components/auth/index.ts'
+import { AdminRoute, ProtectedRoute } from '../components/auth/index.ts'
 import { AppLayout } from '../layouts/AppLayout.tsx'
 import {
+  AdminPage,
   AnalysisDetailPage,
   AnalysisPage,
   AuthPage,
@@ -93,6 +94,15 @@ export const router = createBrowserRouter([
           {
             path: 'history',
             element: <HistoryPage />,
+          },
+          {
+            element: <AdminRoute />,
+            children: [
+              {
+                path: 'admin',
+                element: <AdminPage />,
+              },
+            ],
           },
           {
             path: '*',

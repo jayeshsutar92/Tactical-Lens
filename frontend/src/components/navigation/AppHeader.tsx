@@ -9,6 +9,7 @@ import {
   PanelLeftOpen,
   PlusCircle,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   User,
   UserCheck,
@@ -97,6 +98,10 @@ export const AppHeader: FC = () => {
 
   const displayName = user ? getDisplayName(user.name, user.email) : ''
   const initials = displayName ? getInitials(displayName) : 'TL'
+  const navItems: DrawerNavItem[] =
+    user?.role === 'admin'
+      ? [...DRAWER_NAV_ITEMS, { to: '/admin', label: 'Admin Panel', icon: ShieldCheck, badge: 'ADMIN' }]
+      : DRAWER_NAV_ITEMS
 
   const handleLogout = async () => {
     if (isLoggingOut) return
@@ -341,7 +346,7 @@ export const AppHeader: FC = () => {
 
         {/* 2. Dashboard -> 3. Match Session -> 4. Scenario Builder -> 5. AI Analysis -> 6. History of analysis */}
         <nav className="pl-drawer-nav" aria-label="Workspace Navigation">
-          {DRAWER_NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon
             return (
               <NavLink
