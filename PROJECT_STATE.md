@@ -61,7 +61,7 @@ Tactical-Lens/
   - Local dense embeddings (`Xenova/bge-small-en-v1.5`) with offline fallback.
   - PostgreSQL vector knowledge retrieval and tactical literature seeding.
   - Groq LLM integration enforcing the 10-section `FullTacticalAnalysisReport` schema via Zod, with explicit object-schema examples in `prompts.ts` and defensive `z.preprocess()` normalization on `supporting_sources` (`sourceCitationSchema` in `backend-2/src/schemas/analysis.ts`) so plain-string source entries normalize cleanly without triggering fallback reports.
-  - Sequential single-agent orchestrator and follow-up conversational Q&A endpoint (`/api/v1/analysis/:id/follow-up`).
+  - Sequential single-agent orchestrator and intent-aware follow-up conversational Q&A endpoint (`/api/v1/analysis/:id/follow-up`) classifying `GENERAL_TACTICS` vs. `BOARD_ANALYSIS` vs. `HYBRID` via `backend-2/src/engine/followUpIntent.ts`—answering general football coaching questions cleanly without forcing active scenario coordinates while preserving strict deterministic geometry grounding for board-specific and hybrid ties.
 - [x] **Frontend UI & Scenario Builder:**
   - True-to-scale interactive SVG pitch canvas (105×68m).
   - Full player drag-and-drop repositioning with clean pointer release and `Escape`/click-to-deselect.
@@ -151,7 +151,7 @@ npx tsc -b
 # Frontend production build
 npm run build
 
-# Backend-2 type checking & test suite (103 tests across 13 test suites)
+# Backend-2 type checking & test suite (109 tests across 14 test suites)
 cd backend-2
 npm run typecheck
 npm test

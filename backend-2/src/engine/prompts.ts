@@ -1,4 +1,5 @@
 import { ChatMessage } from '../integrations/groqClient.js';
+import type { FollowUpIntent } from './followUpIntent.js';
 
 export const SYSTEM_TACTICAL_ANALYST =
   'You are TacticalLens Tactical Agent, an expert football tactical analyst, defensive systems architect, and pressing specialist. ' +
@@ -263,6 +264,7 @@ export function buildFollowUpPrompt(params: {
     topic: string;
     content: string;
   }>;
+  intent?: FollowUpIntent;
 }): ChatMessage[] {
   const {
     followUpQuestion,
@@ -271,110 +273,137 @@ export function buildFollowUpPrompt(params: {
     conversationHistory,
     spatialInfo,
     additionalKnowledge,
+    intent = 'BOARD_ANALYSIS',
   } = params;
 
-  const systemPrompt =
-    'You are TacticalLens Tactical AI Assistant, an elite football tactical analyst.\n' +
-    'You analyze match scenarios using deterministic 105x68m pitch geometry, cover-shadow projections, defensive blocks, and pressing systems.\n' +
-    'CRITICAL OPERATING RULES:\n' +
-    '1. Direct Answer: Answer the user\'s specific question directly in 3 to 5 concise, professional sentences. Do NOT include canned greeting or opening phrases like "Addressing your follow-up inquiry regarding...". Jump straight into the tactical analysis. If the user greeting is conversational (e.g., "Hello", "Hi"), respond naturally and warmly as the TacticalLens assistant ready to answer questions about this match scenario. If the input is unintelligible or off-topic, politely prompt them to ask about the match scenario, player positioning, cover shadows, or pressing mechanics.\n' +
-    '2. Deterministic Grounding: Reference the scenario\'s exact deterministic metrics: cite exact player names, squad numbers, measured distances in meters, open vs. blocked passing lanes, and specific pitch zones (e.g., Zone 14, half-spaces).\n' +
-    '3. Defensive Structure: If asked about defensive organization, bypasses, or line height, cite vertical compactness (inter-line distance in meters), Zone 14 screening ratio, and pressing triggers.\n' +
-    '4. Output JSON: You MUST respond with a valid JSON object strictly formatted as:\n' +
+  const baseJsonRule =
+    'Output JSON: You MUST respond with a valid JSON object strictly formatted with NO extra keys:\n' +
     '{\n' +
-    '  "answer": "3-5 concise tactical sentences directly answering the user query",\n' +
-    '  "relevant_players_mentioned": ["#<number> <PlayerName>", ...],\n' +
+    '  "answer": "<concise coaching response directly answering the user query>",\n' +
+    '  "relevant_players_mentioned": [...],\n' +
     '  "clarified_tactics": ["<Concept 1>", "<Concept 2>", ...]\n' +
     '}';
 
+  let systemPrompt: string;
+  if (intent === 'GENERAL_TACTICS') {
+    systemPrompt =
+      'You are TacticalLens Tactical AI Assistant, an experienced UEFA Pro football tactician and coaching educator.\n' +
+      'The user is asking a GENERAL football tactics, coaching theory, or managerial philosophy question — NOT a request about specific player coordinates on an active match board.\n' +
+      'CRITICAL OPERATING RULES:\n' +
+      '1. Direct Coaching Explanation: Answer the question directly in 3 to 5 crisp, natural coaching sentences covering tactical principles, structural discipline, pressing traps, rest defense, formations, or phase transitions. Do NOT open with canned filler like "Addressing your follow-up inquiry regarding...".\n' +
+      '2. NO Forced Match Coordinates: Do NOT mention or force active scenario player names, squad numbers, measured distances (e.g., 7.2m, 33.2m), or Zone 14 percentages into this answer. Treat it cleanly as general football knowledge.\n' +
+      '3. Clean Metadata: Set "relevant_players_mentioned" to an empty array [] and populate "clarified_tactics" with 2 to 4 relevant tactical principles discussed.\n' +
+      `4. ${baseJsonRule}`;
+  } else if (intent === 'HYBRID') {
+    systemPrompt =
+      'You are TacticalLens Tactical AI Assistant, an elite football tactician.\n' +
+      'The user is asking a HYBRID question combining general football tactical theory with how it applies to the loaded 105x68m match scenario.\n' +
+      'CRITICAL OPERATING RULES:\n' +
+      '1. Two-Part Structure: First explain the general football tactical principle clearly in 2 to 3 natural coaching sentences. Then add 1 to 2 concise sentences tying that principle strictly to the verified geometry, players, and metrics of the active scenario. Do NOT use canned greeting openers.\n' +
+      '2. Strict Scenario Grounding for the Tie-In: Every player name, squad number, distance in meters, passing lane status, or Zone 14 metric cited in the tie-in MUST come directly from the deterministic metrics below. Never invent coordinates or numbers.\n' +
+      '3. Metadata: Populate "relevant_players_mentioned" only with verified active scenario players referenced in your tie-in, and "clarified_tactics" with the key tactical concepts.\n' +
+      `4. ${baseJsonRule}`;
+  } else {
+    systemPrompt =
+      'You are TacticalLens Tactical AI Assistant, an elite football tactical analyst.\n' +
+      'You analyze match scenarios using deterministic 105x68m pitch geometry, cover-shadow projections, defensive blocks, and pressing systems.\n' +
+      'CRITICAL OPERATING RULES:\n' +
+      '1. Direct Answer: Answer the user\'s specific question directly in 3 to 5 concise, professional sentences. Do NOT include canned greeting or opening phrases like "Addressing your follow-up inquiry regarding...". Jump straight into the tactical analysis. If the user greeting is conversational (e.g., "Hello", "Hi"), respond naturally and warmly as the TacticalLens assistant ready to answer questions about this match scenario. If the input is unintelligible or off-topic, politely prompt them to ask about the match scenario, player positioning, cover shadows, or pressing mechanics.\n' +
+      '2. Deterministic Grounding: Reference the scenario\'s exact deterministic metrics: cite exact player names, squad numbers, measured distances in meters, open vs. blocked passing lanes, and specific pitch zones (e.g., Zone 14, half-spaces). Never invent coordinates or numbers.\n' +
+      '3. Defensive Structure: If asked about defensive organization, bypasses, or line height, cite vertical compactness (inter-line distance in meters), Zone 14 screening ratio, and pressing triggers.\n' +
+      `4. ${baseJsonRule}`;
+  }
+
   const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt }];
 
-  // Grounded scenario and spatial metrics baseline
-  const contextSections: string[] = [];
-  contextSections.push(`### SCENARIO BASELINE: ${scenarioInfo.title || 'Scenario'} (${scenarioInfo.match_phase || 'Phase'})`);
-  contextSections.push(`- Attacking Team: ${scenarioInfo.attacking_team?.name || 'Attacking'} (${scenarioInfo.attacking_team?.formation || 'N/A'})`);
-  contextSections.push(`- Defending Team: ${scenarioInfo.defending_team?.name || 'Defending'} (${scenarioInfo.defending_team?.formation || 'N/A'})`);
-  if (scenarioInfo.ball_position) {
-    contextSections.push(
-      `- Ball Location: (${scenarioInfo.ball_position.x}m, ${scenarioInfo.ball_position.y}m) - Zone: ${scenarioInfo.ball_position.zone || 'Pitch'}`
-    );
+  // Only inject active board scenario baseline & deterministic spatial metrics for BOARD_ANALYSIS or HYBRID
+  if (intent !== 'GENERAL_TACTICS') {
+    const contextSections: string[] = [];
+    contextSections.push(`### SCENARIO BASELINE: ${scenarioInfo.title || 'Scenario'} (${scenarioInfo.match_phase || 'Phase'})`);
+    contextSections.push(`- Attacking Team: ${scenarioInfo.attacking_team?.name || 'Attacking'} (${scenarioInfo.attacking_team?.formation || 'N/A'})`);
+    contextSections.push(`- Defending Team: ${scenarioInfo.defending_team?.name || 'Defending'} (${scenarioInfo.defending_team?.formation || 'N/A'})`);
+    if (scenarioInfo.ball_position) {
+      contextSections.push(
+        `- Ball Location: (${scenarioInfo.ball_position.x}m, ${scenarioInfo.ball_position.y}m) - Zone: ${scenarioInfo.ball_position.zone || 'Pitch'}`
+      );
+    }
+
+    // Include deterministic spatial engine metrics if available
+    if (spatialInfo) {
+      contextSections.push('\n### DETERMINISTIC SPATIAL & TACTICAL METRICS:');
+
+      if (spatialInfo.ball_carrier) {
+        const bc = spatialInfo.ball_carrier;
+        const x = bc.coordinates?.x ?? bc.position?.x ?? 'N/A';
+        const y = bc.coordinates?.y ?? bc.position?.y ?? 'N/A';
+        contextSections.push(`- Ball Carrier: #${bc.number} ${bc.name} (${bc.role}) at (${x}m, ${y}m), Distance to Ball: ${bc.distance_to_ball}m`);
+      }
+
+      if (spatialInfo.primary_presser) {
+        const pp = spatialInfo.primary_presser;
+        contextSections.push(`- Primary Presser: #${pp.number} ${pp.name} (${pp.role}), Distance to Carrier: ${pp.distance_to_ball}m`);
+      }
+
+      if (Array.isArray(spatialInfo.supporting_pressers) && spatialInfo.supporting_pressers.length > 0) {
+        const sps = spatialInfo.supporting_pressers.map((p: any) => `#${p.number} ${p.name} (${p.distance_to_ball}m)`);
+        contextSections.push(`- Supporting Pressers (<=15m): ${sps.join(', ')}`);
+      }
+
+      if (spatialInfo.pressing_funnel) {
+        contextSections.push(`- Pressing Funnel Direction: ${spatialInfo.pressing_funnel}`);
+      }
+
+      if (Array.isArray(spatialInfo.passing_lanes) && spatialInfo.passing_lanes.length > 0) {
+        const blocked = spatialInfo.passing_lanes
+          .filter((l: any) => l.status === 'blocked_by_cover_shadow')
+          .map((l: any) => `${l.target_player} (${l.nearest_defender_distance}m defender dist)`);
+        const contested = spatialInfo.passing_lanes
+          .filter((l: any) => l.status === 'contested')
+          .map((l: any) => `${l.target_player} (${l.nearest_defender_distance}m defender dist)`);
+        const open = spatialInfo.passing_lanes
+          .filter((l: any) => l.status === 'open')
+          .map((l: any) => `${l.target_player} in ${l.target_zone}`);
+
+        contextSections.push(`- Passing Lanes - Blocked by Cover Shadow: ${blocked.length > 0 ? blocked.join(', ') : 'None'}`);
+        contextSections.push(`- Passing Lanes - Contested: ${contested.length > 0 ? contested.join(', ') : 'None'}`);
+        contextSections.push(`- Passing Lanes - Open Outlets: ${open.length > 0 ? open.join(', ') : 'None'}`);
+      }
+
+      if (spatialInfo.low_block_compactness) {
+        const lb = spatialInfo.low_block_compactness;
+        contextSections.push(
+          `- Defensive Block: ${lb.haramball_rating || lb.block_classification} (Inter-line vertical distance: ${lb.inter_line_distance_meters}m, Def line avg X: ${lb.defensive_line_avg_x}m, Midfield avg X: ${lb.midfield_line_avg_x}m)`
+        );
+      }
+
+      if (spatialInfo.zone14_density) {
+        const z14 = spatialInfo.zone14_density;
+        contextSections.push(
+          `- Zone 14 Screening: ${z14.zone14_defenders_count} defenders in Zone 14, Screening Ratio: ${(z14.central_screening_ratio * 100).toFixed(0)}%, Forces Play Wide: ${z14.forces_play_wide ? 'Yes' : 'No'}`
+        );
+      }
+
+      if (spatialInfo.pressing_trigger_analysis) {
+        const pt = spatialInfo.pressing_trigger_analysis;
+        contextSections.push(
+          `- Pressing Triggers: Step-out: ${pt.has_stepped_out ? 'Yes' : 'No'}, Trigger Player: ${pt.step_out_player || 'None'}, Observation: ${pt.tactical_observation}`
+        );
+      }
+
+      if (spatialInfo.lowBlockMetrics || spatialInfo.blockerAssignments || spatialInfo.zone14Control) {
+        const lbm = spatialInfo.lowBlockMetrics;
+        const pb = spatialInfo.blockerAssignments?.primary_blocker;
+        const z14c = spatialInfo.zone14Control;
+        contextSections.push(
+          `- Low-Block Geometry: Vertical Depth=${lbm?.vertical_line_depth_meters ?? 'N/A'}m, Width=${lbm?.horizontal_block_width_meters ?? 'N/A'}m, 1st_BLOCKER=${pb ? `#${pb.defender_number} ${pb.defender_name} (${pb.distance_to_ball_carrier_meters}m)` : 'None'}, Zone 14 Lockdown=${z14c?.total_zone14_lockdown_defenders ?? 0}, weakSideSwitchAvailable=${Boolean(spatialInfo.weakSideSwitchAvailable)}`
+        );
+      }
+    }
+
+    contextSections.push(`\n### INITIAL ANALYSIS SUMMARY:\n${initialAnalysisSummary}`);
+
+    messages.push({ role: 'system', content: contextSections.join('\n') });
   }
-
-  // Include deterministic spatial engine metrics if available
-  if (spatialInfo) {
-    contextSections.push('\n### DETERMINISTIC SPATIAL & TACTICAL METRICS:');
-
-    if (spatialInfo.ball_carrier) {
-      const bc = spatialInfo.ball_carrier;
-      const x = bc.coordinates?.x ?? bc.position?.x ?? 'N/A';
-      const y = bc.coordinates?.y ?? bc.position?.y ?? 'N/A';
-      contextSections.push(`- Ball Carrier: #${bc.number} ${bc.name} (${bc.role}) at (${x}m, ${y}m), Distance to Ball: ${bc.distance_to_ball}m`);
-    }
-
-    if (spatialInfo.primary_presser) {
-      const pp = spatialInfo.primary_presser;
-      contextSections.push(`- Primary Presser: #${pp.number} ${pp.name} (${pp.role}), Distance to Carrier: ${pp.distance_to_ball}m`);
-    }
-
-    if (Array.isArray(spatialInfo.supporting_pressers) && spatialInfo.supporting_pressers.length > 0) {
-      const sps = spatialInfo.supporting_pressers.map((p: any) => `#${p.number} ${p.name} (${p.distance_to_ball}m)`);
-      contextSections.push(`- Supporting Pressers (<=15m): ${sps.join(', ')}`);
-    }
-
-    if (spatialInfo.pressing_funnel) {
-      contextSections.push(`- Pressing Funnel Direction: ${spatialInfo.pressing_funnel}`);
-    }
-
-    if (Array.isArray(spatialInfo.passing_lanes) && spatialInfo.passing_lanes.length > 0) {
-      const blocked = spatialInfo.passing_lanes
-        .filter((l: any) => l.status === 'blocked_by_cover_shadow')
-        .map((l: any) => `${l.target_player} (${l.nearest_defender_distance}m defender dist)`);
-      const contested = spatialInfo.passing_lanes
-        .filter((l: any) => l.status === 'contested')
-        .map((l: any) => `${l.target_player} (${l.nearest_defender_distance}m defender dist)`);
-      const open = spatialInfo.passing_lanes
-        .filter((l: any) => l.status === 'open')
-        .map((l: any) => `${l.target_player} in ${l.target_zone}`);
-
-      contextSections.push(`- Passing Lanes - Blocked by Cover Shadow: ${blocked.length > 0 ? blocked.join(', ') : 'None'}`);
-      contextSections.push(`- Passing Lanes - Contested: ${contested.length > 0 ? contested.join(', ') : 'None'}`);
-      contextSections.push(`- Passing Lanes - Open Outlets: ${open.length > 0 ? open.join(', ') : 'None'}`);
-    }
-
-    if (spatialInfo.low_block_compactness) {
-      const lb = spatialInfo.low_block_compactness;
-      contextSections.push(
-        `- Defensive Block: ${lb.haramball_rating || lb.block_classification} (Inter-line vertical distance: ${lb.inter_line_distance_meters}m, Def line avg X: ${lb.defensive_line_avg_x}m, Midfield avg X: ${lb.midfield_line_avg_x}m)`
-      );
-    }
-
-    if (spatialInfo.zone14_density) {
-      const z14 = spatialInfo.zone14_density;
-      contextSections.push(
-        `- Zone 14 Screening: ${z14.zone14_defenders_count} defenders in Zone 14, Screening Ratio: ${(z14.central_screening_ratio * 100).toFixed(0)}%, Forces Play Wide: ${z14.forces_play_wide ? 'Yes' : 'No'}`
-      );
-    }
-
-    if (spatialInfo.pressing_trigger_analysis) {
-      const pt = spatialInfo.pressing_trigger_analysis;
-      contextSections.push(
-        `- Pressing Triggers: Step-out: ${pt.has_stepped_out ? 'Yes' : 'No'}, Trigger Player: ${pt.step_out_player || 'None'}, Observation: ${pt.tactical_observation}`
-      );
-    }
-
-    if (spatialInfo.lowBlockMetrics || spatialInfo.blockerAssignments || spatialInfo.zone14Control) {
-      const lbm = spatialInfo.lowBlockMetrics;
-      const pb = spatialInfo.blockerAssignments?.primary_blocker;
-      const z14c = spatialInfo.zone14Control;
-      contextSections.push(
-        `- Low-Block Geometry: Vertical Depth=${lbm?.vertical_line_depth_meters ?? 'N/A'}m, Width=${lbm?.horizontal_block_width_meters ?? 'N/A'}m, 1st_BLOCKER=${pb ? `#${pb.defender_number} ${pb.defender_name} (${pb.distance_to_ball_carrier_meters}m)` : 'None'}, Zone 14 Lockdown=${z14c?.total_zone14_lockdown_defenders ?? 0}, weakSideSwitchAvailable=${Boolean(spatialInfo.weakSideSwitchAvailable)}`
-      );
-    }
-  }
-
-  contextSections.push(`\n### INITIAL ANALYSIS SUMMARY:\n${initialAnalysisSummary}`);
-
-  messages.push({ role: 'system', content: contextSections.join('\n') });
 
   // Append recent conversation history turns (pruned to last 6 for high context retention)
   const historySlice = conversationHistory.slice(-6);
@@ -391,12 +420,20 @@ export function buildFollowUpPrompt(params: {
     messages.push({ role: 'system', content: kText });
   }
 
-  // Current user inquiry
+  // Current user inquiry tailored by intent
+  const userInstruction =
+    intent === 'GENERAL_TACTICS'
+      ? `User General Football Tactics Question: "${followUpQuestion}"\n\n` +
+        'Answer directly as an experienced football tactician in 3 to 5 clear coaching sentences. Do NOT mention active match player numbers, distances, or board coordinates. Return JSON strictly with keys: answer (string), relevant_players_mentioned ([]), and clarified_tactics (list of strings).'
+      : intent === 'HYBRID'
+        ? `User Hybrid Tactical Question: "${followUpQuestion}"\n\n` +
+          'First explain the general tactical principle in 2 to 3 natural coaching sentences, then tie it in 1 to 2 concise sentences to the verified metrics of the active scenario. Return JSON strictly with keys: answer (string), relevant_players_mentioned (list of strings), and clarified_tactics (list of strings).'
+        : `User Follow-up Question: "${followUpQuestion}"\n\n` +
+          'Answer directly. If tactical, respond in 3 to 5 sentences referencing exact players, numbers, distances, and tactical metrics from the scenario. If conversational (greeting, hello, etc.), respond naturally and warmly as the match tactical analyst. Return JSON strictly with keys: answer (string), relevant_players_mentioned (list of strings), and clarified_tactics (list of strings).';
+
   messages.push({
     role: 'user',
-    content:
-      `User Follow-up Question: "${followUpQuestion}"\n\n` +
-      'Answer directly. If tactical, respond in 3 to 5 sentences referencing exact players, numbers, distances, and tactical metrics from the scenario. If conversational (greeting, hello, etc.), respond naturally and warmly as the match tactical analyst. Output must be a valid JSON object with keys: answer (string), relevant_players_mentioned (list of strings), and clarified_tactics (list of strings).',
+    content: userInstruction,
   });
 
   return messages;

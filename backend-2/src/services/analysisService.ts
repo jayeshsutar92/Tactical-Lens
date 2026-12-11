@@ -230,6 +230,7 @@ export class AnalysisService {
           clarified_tactics: result.clarified_tactics,
           sources_cited: result.citations,
           is_fallback: result.isFallback,
+          query_intent: result.intent,
         },
         created_at: now,
         updated_at: now,

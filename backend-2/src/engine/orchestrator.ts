@@ -7,6 +7,7 @@ import { generateFallbackReport } from './fallbackReport.js';
 import { KnowledgeService } from '../services/knowledgeService.js';
 import { GroqClient } from '../integrations/groqClient.js';
 import { buildAnalysisPrompt, buildFollowUpPrompt } from './prompts.js';
+import { classifyFollowUpIntent, type FollowUpIntent } from './followUpIntent.js';
 import {
   FullTacticalAnalysisReport,
   fullTacticalAnalysisReportSchema,
@@ -14,11 +15,13 @@ import {
 } from '../schemas/analysis.js';
 import { logger } from '../utils/logger.js';
 
-export const followUpResponseSchema = z.object({
-  answer: z.string(),
-  relevant_players_mentioned: z.array(z.string()).default([]),
-  clarified_tactics: z.array(z.string()).default([]),
-});
+export const followUpResponseSchema = z
+  .object({
+    answer: z.string().min(1),
+    relevant_players_mentioned: z.array(z.string()).default([]),
+    clarified_tactics: z.array(z.string()).default([]),
+  })
+  .strict();
 
 export class TacticalAgentOrchestrator {
   /**
@@ -158,10 +161,14 @@ export class TacticalAgentOrchestrator {
     clarified_tactics: string[];
     citations: SourceCitation[];
     isFallback: boolean;
+    intent: FollowUpIntent;
   }> {
-    // 1. Ensure deterministic spatial metrics are computed for grounding
+    // 1. Classify follow-up intent (GENERAL_TACTICS vs BOARD_ANALYSIS vs HYBRID)
+    const intent = classifyFollowUpIntent(followUpQuestion, scenarioData);
+
+    // 2. Ensure deterministic spatial metrics are computed only when needed for board grounding
     let spatialMetrics: Record<string, any> | null = spatialMetricsInput || null;
-    if (!spatialMetrics) {
+    if (intent !== 'GENERAL_TACTICS' && !spatialMetrics) {
       try {
         spatialMetrics = TacticalEngine.analyzeScenario(scenarioData) as unknown as Record<string, any>;
       } catch (calcErr: any) {
@@ -169,7 +176,7 @@ export class TacticalAgentOrchestrator {
       }
     }
 
-    // 2. Retrieve additional tactical knowledge for the question (skipping casual greetings/gibberish)
+    // 3. Retrieve additional tactical knowledge for the question (skipping casual greetings/gibberish)
     const qClean = followUpQuestion.trim().toLowerCase();
     const isCasualOrGreeting =
       /^(hello|hi|hey|good\s*(morning|afternoon|evening)|yo)\b/i.test(qClean) || qClean.length < 3;
@@ -221,8 +228,9 @@ export class TacticalAgentOrchestrator {
       scenarioInfo,
       initialAnalysisSummary: initialSummary,
       conversationHistory,
-      spatialInfo: spatialMetrics || undefined,
+      spatialInfo: intent === 'GENERAL_TACTICS' ? undefined : spatialMetrics || undefined,
       additionalKnowledge: additionalChunks,
+      intent,
     });
 
     try {
@@ -243,7 +251,8 @@ export class TacticalAgentOrchestrator {
       } catch {
         parsed = {
           answer: cleaned,
-          relevant_players_mentioned: this.extractPlayerReferences(cleaned, scenarioData),
+          relevant_players_mentioned:
+            intent === 'GENERAL_TACTICS' ? [] : this.extractPlayerReferences(cleaned, scenarioData),
           clarified_tactics: this.extractTacticalConcepts(cleaned),
         };
       }
@@ -252,14 +261,21 @@ export class TacticalAgentOrchestrator {
       // Strip any canned greeting or intro if echoed by LLM
       rawAnswer = rawAnswer.replace(/^Addressing your follow-up inquiry regarding [^:]*:\s*/i, '').trim();
 
+      const resolvedPlayers =
+        intent === 'GENERAL_TACTICS'
+          ? []
+          : Array.isArray(parsed.relevant_players_mentioned)
+            ? parsed.relevant_players_mentioned
+            : this.extractPlayerReferences(rawAnswer, scenarioData);
+
+      const resolvedTactics = Array.isArray(parsed.clarified_tactics)
+        ? parsed.clarified_tactics
+        : this.extractTacticalConcepts(rawAnswer);
+
       const validated = followUpResponseSchema.safeParse({
         answer: rawAnswer,
-        relevant_players_mentioned: Array.isArray(parsed.relevant_players_mentioned)
-          ? parsed.relevant_players_mentioned
-          : this.extractPlayerReferences(rawAnswer, scenarioData),
-        clarified_tactics: Array.isArray(parsed.clarified_tactics)
-          ? parsed.clarified_tactics
-          : this.extractTacticalConcepts(rawAnswer),
+        relevant_players_mentioned: resolvedPlayers,
+        clarified_tactics: resolvedTactics,
       });
 
       if (validated.success) {
@@ -269,15 +285,17 @@ export class TacticalAgentOrchestrator {
           clarified_tactics: validated.data.clarified_tactics,
           citations,
           isFallback: false,
+          intent,
         };
       }
 
       return {
         answer: rawAnswer,
-        relevant_players_mentioned: this.extractPlayerReferences(rawAnswer, scenarioData),
-        clarified_tactics: this.extractTacticalConcepts(rawAnswer),
+        relevant_players_mentioned: resolvedPlayers,
+        clarified_tactics: resolvedTactics,
         citations,
         isFallback: false,
+        intent,
       };
     } catch (err: any) {
       console.error('[TacticalAgentOrchestrator] Groq follow-up generation failed:', {
@@ -292,7 +310,8 @@ export class TacticalAgentOrchestrator {
       const fallback = this.buildFollowUpFallback(
         followUpQuestion,
         scenarioData,
-        spatialMetrics || undefined
+        spatialMetrics || undefined,
+        intent
       );
       return {
         answer: fallback.answer,
@@ -300,17 +319,78 @@ export class TacticalAgentOrchestrator {
         clarified_tactics: fallback.clarified_tactics,
         citations,
         isFallback: true,
+        intent,
       };
     }
   }
 
   /**
-   * Generates a dynamic, metric-grounded fallback answer when the external Groq API is unavailable.
+   * Generates a dynamic fallback answer tailored by query intent when Groq is unavailable.
    */
+  private buildGeneralTacticsFallback(question: string): {
+    answer: string;
+    relevant_players_mentioned: string[];
+    clarified_tactics: string[];
+  } {
+    const qLower = question.toLowerCase();
+
+    if (
+      (qLower.includes('4-2-3-1') && qLower.includes('4-3-3')) ||
+      qLower.includes('formation') ||
+      qLower.includes('double pivot')
+    ) {
+      return {
+        answer:
+          'Managers often favor a 4-2-3-1 over a 4-3-3 when they want a dedicated number 10 operating permanently between the lines alongside the security of a double pivot for rest defense. ' +
+          'Having two holding midfielders stabilizes first-phase build-up under high pressure and shields the half-spaces against counter-attacks when fullbacks push high. ' +
+          'By contrast, a 4-3-3 spreads central cover with a single pivot and two box-to-box eights, trading some double-pivot counter-protection for higher wide-pressing triggers and interior triangles.',
+        relevant_players_mentioned: [],
+        clarified_tactics: ['Formation Balance', 'Double Pivot & Rest Defense', 'Between-the-Lines Control'],
+      };
+    }
+
+    if (
+      qLower.includes('low block') ||
+      qLower.includes('compact') ||
+      qLower.includes('discipline') ||
+      qLower.includes('zone 14')
+    ) {
+      return {
+        answer:
+          'A disciplined low block succeeds by compressing both vertical inter-line spacing and horizontal width between the back four or five and the midfield bank. ' +
+          'Screening Zone 14 forces the attacking side into slow, sterile U-shaped circulation around the perimeter rather than line-breaking vertical passes into central pockets. ' +
+          'Teams typically unlock compact blocks through rapid weak-side switches before the defending shuttle can shift across, or third-man wall passes that drag the primary blocker out of position.',
+        relevant_players_mentioned: [],
+        clarified_tactics: ['Defensive Compactness', 'Zone 14 Screening', 'Weak-Side Switching'],
+      };
+    }
+
+    if (qLower.includes('press') || qLower.includes('trigger') || qLower.includes('transition')) {
+      return {
+        answer:
+          'Effective pressing systems rely on synchronized collective cues—pressing triggers such as back-passes to a goalkeeper, slow horizontal passes toward the touchline, or a receiver facing their own goal. ' +
+          'Rather than chasing the ball blindly, the first presser curves their run to use their cover shadow to block central progression while teammates lock onto nearby outlets. ' +
+          'If the first pressing wave is beaten, immediate counter-pressing or rapid recovery into a compact mid-block preserves rest-defense stability during defensive transitions.',
+        relevant_players_mentioned: [],
+        clarified_tactics: ['Pressing Triggers', 'Cover Shadows', 'Phase Transitions'],
+      };
+    }
+
+    return {
+      answer:
+        'In modern tactical coaching, structural decisions balance progression against rest-defense protection across all four phases of play. ' +
+        'Managers prioritize compact vertical and horizontal spacing out of possession to deny central corridors while creating numerical or positional superiority in the half-spaces when building forward. ' +
+        'Clear pressing triggers, disciplined cover-shadow angles, and coordinated transitions determine whether a shape dictates the match tempo.',
+      relevant_players_mentioned: [],
+      clarified_tactics: ['Structural Discipline', 'Half-Space Overloads', 'Rest Defense'],
+    };
+  }
+
   private buildFollowUpFallback(
     question: string,
     scenarioData: Record<string, any>,
-    spatialMetrics?: Record<string, any>
+    spatialMetrics?: Record<string, any>,
+    intent: FollowUpIntent = 'BOARD_ANALYSIS'
   ): {
     answer: string;
     relevant_players_mentioned: string[];
@@ -328,7 +408,7 @@ export class TacticalAgentOrchestrator {
 
     if (isGreeting) {
       return {
-        answer: `Hello! I am your TacticalLens tactical assistant analyzing ${scenarioData.title || 'this match scenario'}. Ask me anything about ${defName}'s pressing triggers, cover shadows, passing lanes, or defensive block compactness.`,
+        answer: `Hello! I am your TacticalLens tactical assistant analyzing ${scenarioData.title || 'this match scenario'}. Ask me about ${defName}'s shape and passing lanes, or ask general football tactics questions.`,
         relevant_players_mentioned: [],
         clarified_tactics: ['Tactical Match Analysis'],
       };
@@ -336,10 +416,14 @@ export class TacticalAgentOrchestrator {
 
     if (isGibberish) {
       return {
-        answer: `I could not understand that input. Please ask a specific football question about this scenario's player positions, pressing triggers, cover shadows, or defensive shape.`,
+        answer: `I could not understand that input. Please ask a football tactics question—either general coaching theory or specific to this scenario's players, pressing triggers, and defensive shape.`,
         relevant_players_mentioned: [],
         clarified_tactics: ['Tactical Scenario Inquiry'],
       };
+    }
+
+    if (intent === 'GENERAL_TACTICS') {
+      return this.buildGeneralTacticsFallback(question);
     }
 
     const carrier = spatialMetrics?.ball_carrier;
@@ -422,6 +506,16 @@ export class TacticalAgentOrchestrator {
         `In this setup, ${presserName} exerts targeted pressure on ${carrierName} (${presserDist}m away) in ${carrierZone}, restricting direct central advancement. ` +
         `${defName} preserves defensive compactness with an inter-line separation of ${interLineDist}m, shielding Zone 14 against vertical line-breaking passes. ` +
         `To progress cleanly, ${attName} must circulate play through open passing outlets before ${defName}'s defensive structure completely seals the active corridor.`;
+    }
+
+    if (intent === 'HYBRID') {
+      const generalLead = this.buildGeneralTacticsFallback(question);
+      const generalIntro = generalLead.answer.split('. ').slice(0, 2).join('. ');
+      const normalizedIntro = generalIntro.endsWith('.') ? generalIntro : `${generalIntro}.`;
+      answer = `${normalizedIntro} In the active scenario, ${answer.charAt(0).toLowerCase()}${answer.slice(1)}`;
+      for (const concept of generalLead.clarified_tactics) {
+        clarifiedTactics.push(concept);
+      }
     }
 
     return {
