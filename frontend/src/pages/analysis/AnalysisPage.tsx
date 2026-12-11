@@ -151,7 +151,7 @@ export const AnalysisPage: FC = () => {
             Single-agent orchestrator grounded with Groq Llama 3.3, deterministic geometry, and PostgreSQL RAG.
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <Link to="/history">
             <Button variant="secondary" size="sm">
               Session Archive
@@ -181,9 +181,9 @@ export const AnalysisPage: FC = () => {
           }
         />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1.2fr) minmax(320px, 1.8fr)', gap: '24px', alignItems: 'start' }}>
+        <div className="pl-analysis-grid">
           {/* Left Column: Scenario Selector & Prompt Engine */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
             {/* Scenario Dropdown Card */}
             <Card>
               <CardHeader>
@@ -282,7 +282,10 @@ export const AnalysisPage: FC = () => {
                             textAlign: 'left',
                             justifyContent: 'flex-start',
                             fontSize: '0.8125rem',
-                            padding: '6px 10px',
+                            padding: '8px 10px',
+                            height: 'auto',
+                            minHeight: '36px',
+                            whiteSpace: 'normal',
                             backgroundColor: userQuery === q ? 'rgba(59, 130, 246, 0.1)' : 'var(--bg-canvas)',
                             border: userQuery === q ? '1px solid var(--color-tactical)' : '1px solid var(--border-subtle)',
                             color: userQuery === q ? 'var(--color-tactical-light)' : 'var(--text-secondary)',
@@ -394,7 +397,7 @@ export const AnalysisPage: FC = () => {
           </div>
 
           {/* Right Column: Interactive Pitch Inspection of Selected Scenario */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
             {loadingSelectedScenario ? (
               <Card>
                 <CardContent style={{ padding: '64px', display: 'flex', justifyContent: 'center' }}>
@@ -413,7 +416,7 @@ export const AnalysisPage: FC = () => {
                     </div>
                     <CardTitle>{selectedScenario.title}</CardTitle>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <Link to={`/builder?edit_id=${selectedScenario.id}`}>
                       <Button variant="outline" size="sm" icon={<Edit3 size={13} />}>
                         Edit / Rebuild
@@ -439,6 +442,8 @@ export const AnalysisPage: FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '8px 14px',
                       fontSize: '0.8125rem',
                       color: 'var(--text-muted)',
                     }}
@@ -463,7 +468,7 @@ export const AnalysisPage: FC = () => {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px' }}>
                   <div style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-canvas)' }}>
                     <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: 'var(--text-primary)', marginBottom: '2px' }}>
                       10-Section AI Dissection

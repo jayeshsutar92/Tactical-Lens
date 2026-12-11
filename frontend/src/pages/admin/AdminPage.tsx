@@ -201,7 +201,7 @@ export const AdminPage: FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
           gap: '14px',
         }}
       >
@@ -306,7 +306,7 @@ export const AdminPage: FC = () => {
                 Role changes apply on subsequent API requests immediately via server-side RBAC verification.
               </CardDescription>
             </div>
-            <div style={{ width: '280px', maxWidth: '100%' }}>
+            <div style={{ width: '100%', maxWidth: '300px' }}>
               <Input
                 type="search"
                 placeholder="Search name, email, or role..."
@@ -345,102 +345,192 @@ export const AdminPage: FC = () => {
               }
             />
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table
-                style={{
-                  width: '100%',
-                  borderCollapse: 'collapse',
-                  fontSize: '0.875rem',
-                  textAlign: 'left',
-                }}
-              >
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-                    <th style={{ padding: '10px 12px', fontWeight: 600 }}>Analyst</th>
-                    <th style={{ padding: '10px 12px', fontWeight: 600 }}>Email</th>
-                    <th style={{ padding: '10px 12px', fontWeight: 600 }}>Role</th>
-                    <th style={{ padding: '10px 12px', fontWeight: 600 }}>Scenarios</th>
-                    <th style={{ padding: '10px 12px', fontWeight: 600 }}>Created</th>
-                    <th style={{ padding: '10px 12px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredUsers.map((account) => {
-                    const isSelf = account.id === currentUser?.id
-                    const isAdmin = account.role === 'admin'
-                    const isUpdating = updatingRoleId === account.id
+            <>
+              {/* Desktop/Tablet Table */}
+              <div className="pl-admin-table-wrap">
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    fontSize: '0.875rem',
+                    textAlign: 'left',
+                  }}
+                >
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Analyst</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Email</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Role</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Scenarios</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600 }}>Created</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredUsers.map((account) => {
+                      const isSelf = account.id === currentUser?.id
+                      const isAdmin = account.role === 'admin'
+                      const isUpdating = updatingRoleId === account.id
 
-                    return (
-                      <tr
-                        key={account.id}
-                        style={{ borderBottom: '1px solid var(--border-subtle)' }}
+                      return (
+                        <tr
+                          key={account.id}
+                          style={{ borderBottom: '1px solid var(--border-subtle)' }}
+                        >
+                          <td style={{ padding: '12px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                                {account.name}
+                              </span>
+                              {isSelf && <Badge variant="tactical">You</Badge>}
+                            </div>
+                          </td>
+                          <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>
+                            {account.email}
+                          </td>
+                          <td style={{ padding: '12px' }}>
+                            <Badge variant={isAdmin ? 'pitch' : 'default'}>
+                              {isAdmin ? 'ADMIN' : 'USER'}
+                            </Badge>
+                          </td>
+                          <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>
+                            {account.scenario_count}
+                          </td>
+                          <td style={{ padding: '12px', color: 'var(--text-muted)' }}>
+                            {formatDate(account.created_at)}
+                          </td>
+                          <td style={{ padding: '12px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={isSelf || isUpdating}
+                                isLoading={isUpdating}
+                                icon={!isUpdating ? (isAdmin ? <UserCog size={14} /> : <ShieldCheck size={14} />) : undefined}
+                                title={
+                                  isSelf
+                                    ? 'You cannot change your own active admin role'
+                                    : isAdmin
+                                      ? 'Demote to standard user'
+                                      : 'Promote to admin'
+                                }
+                                onClick={() => void handleToggleRole(account)}
+                              >
+                                {isAdmin ? 'Demote' : 'Make Admin'}
+                              </Button>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={isSelf}
+                                icon={<Trash2 size={14} color={isSelf ? 'var(--text-muted)' : '#f87171'} />}
+                                title={
+                                  isSelf
+                                    ? 'Active admin account cannot be self-deleted'
+                                    : `Delete ${account.email}`
+                                }
+                                onClick={() => setDeleteTarget(account)}
+                              >
+                                Delete
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Card View (< 768px) */}
+              <div className="pl-admin-mobile-cards">
+                {filteredUsers.map((account) => {
+                  const isSelf = account.id === currentUser?.id
+                  const isAdmin = account.role === 'admin'
+                  const isUpdating = updatingRoleId === account.id
+
+                  return (
+                    <div
+                      key={`mobile-${account.id}`}
+                      style={{
+                        padding: '14px',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'var(--bg-canvas)',
+                        border: '1px solid var(--border-default)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{account.name}</span>
+                            {isSelf && <Badge variant="tactical" size="sm">You</Badge>}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '0.8125rem',
+                              color: 'var(--text-secondary)',
+                              wordBreak: 'break-all',
+                              marginTop: '2px',
+                            }}
+                          >
+                            {account.email}
+                          </div>
+                        </div>
+                        <Badge variant={isAdmin ? 'pitch' : 'default'}>
+                          {isAdmin ? 'ADMIN' : 'USER'}
+                        </Badge>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: '0.75rem',
+                          color: 'var(--text-muted)',
+                          paddingTop: '6px',
+                          borderTop: '1px solid var(--border-subtle)',
+                        }}
                       >
-                        <td style={{ padding: '12px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                              {account.name}
-                            </span>
-                            {isSelf && <Badge variant="tactical">You</Badge>}
-                          </div>
-                        </td>
-                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>
-                          {account.email}
-                        </td>
-                        <td style={{ padding: '12px' }}>
-                          <Badge variant={isAdmin ? 'pitch' : 'default'}>
-                            {isAdmin ? 'ADMIN' : 'USER'}
-                          </Badge>
-                        </td>
-                        <td style={{ padding: '12px', color: 'var(--text-secondary)' }}>
-                          {account.scenario_count}
-                        </td>
-                        <td style={{ padding: '12px', color: 'var(--text-muted)' }}>
-                          {formatDate(account.created_at)}
-                        </td>
-                        <td style={{ padding: '12px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              disabled={isSelf || isUpdating}
-                              isLoading={isUpdating}
-                              icon={!isUpdating ? (isAdmin ? <UserCog size={14} /> : <ShieldCheck size={14} />) : undefined}
-                              title={
-                                isSelf
-                                  ? 'You cannot change your own active admin role'
-                                  : isAdmin
-                                    ? 'Demote to standard user'
-                                    : 'Promote to admin'
-                              }
-                              onClick={() => void handleToggleRole(account)}
-                            >
-                              {isAdmin ? 'Demote' : 'Make Admin'}
-                            </Button>
+                        <span>{account.scenario_count} scenario(s)</span>
+                        <span>Joined {formatDate(account.created_at)}</span>
+                      </div>
 
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={isSelf}
-                              icon={<Trash2 size={14} color={isSelf ? 'var(--text-muted)' : '#f87171'} />}
-                              title={
-                                isSelf
-                                  ? 'Active admin account cannot be self-deleted'
-                                  : `Delete ${account.email}`
-                              }
-                              onClick={() => setDeleteTarget(account)}
-                            >
-                              Delete
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          style={{ flex: '1 1 130px', minHeight: '38px' }}
+                          disabled={isSelf || isUpdating}
+                          isLoading={isUpdating}
+                          icon={!isUpdating ? (isAdmin ? <UserCog size={14} /> : <ShieldCheck size={14} />) : undefined}
+                          onClick={() => void handleToggleRole(account)}
+                        >
+                          {isAdmin ? 'Demote' : 'Make Admin'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          style={{ minHeight: '38px' }}
+                          disabled={isSelf}
+                          icon={<Trash2 size={14} color={isSelf ? 'var(--text-muted)' : '#f87171'} />}
+                          onClick={() => setDeleteTarget(account)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

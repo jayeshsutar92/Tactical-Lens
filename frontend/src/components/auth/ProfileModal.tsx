@@ -93,7 +93,7 @@ const ProfileForm: FC<ProfileFormProps> = ({ user, onClose, onSaved }) => {
         helperText="Account email is verified and read-only."
       />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px' }}>
         <Input
           label="Full Name"
           type="text"
@@ -126,7 +126,7 @@ const ProfileForm: FC<ProfileFormProps> = ({ user, onClose, onSaved }) => {
         icon={<Trophy size={15} />}
       />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px' }}>
         <CustomSelect
           label="Preferred Coaching Role"
           value={preferredRole}
@@ -202,6 +202,7 @@ const ProfileForm: FC<ProfileFormProps> = ({ user, onClose, onSaved }) => {
         style={{
           display: 'flex',
           justifyContent: 'flex-end',
+          flexWrap: 'wrap',
           gap: '10px',
           marginTop: '6px',
           paddingTop: '12px',

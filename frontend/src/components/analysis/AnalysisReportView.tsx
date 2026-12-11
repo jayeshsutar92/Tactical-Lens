@@ -99,7 +99,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
                   gap: '12px',
                   fontSize: '0.8125rem',
                 }}
@@ -147,7 +147,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
             <Badge variant="tactical">Fan Insight</Badge>
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '16px' }}>
               <div style={{ padding: '14px 16px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-canvas)', border: '1px solid var(--border-subtle)' }}>
                 <span style={{ fontSize: '0.75rem', color: 'var(--color-tactical-light)', fontWeight: 700, display: 'block', marginBottom: '6px', letterSpacing: '0.05em' }}>
                   NEXT DECISIVE ACTION TO WATCH
@@ -191,7 +191,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
             <Badge variant="danger">{pressing_strategy.intensity} Intensity</Badge>
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '16px' }}>
               <div>
                 <h4 style={{ margin: '0 0 6px 0', fontSize: '0.8125rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   Primary Objective
@@ -238,7 +238,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
             )}
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '16px' }}>
               <div>
                 <h4 style={{ margin: '0 0 8px 0', fontSize: '0.8125rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Eye size={14} color="#f59e0b" />
@@ -278,7 +278,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
             <Badge variant="default">Interactive on Pitch</Badge>
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '16px' }}>
               <div style={{ padding: '14px', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-canvas)', border: '1px solid rgba(244, 63, 94, 0.2)' }}>
                 <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: '#f43f5e', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <ShieldAlert size={14} />
@@ -330,7 +330,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
       )}
 
       {/* 6. Tactical Advantages vs Exposed Spaces (Side-by-Side Comparison) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: '20px' }}>
         {tactical_advantages && (
           <Card style={{ borderColor: 'rgba(16, 185, 129, 0.35)' }}>
             <CardHeader>
@@ -438,7 +438,7 @@ export const AnalysisReportView: FC<AnalysisReportViewProps> = ({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '16px' }}>
               <div>
                 <h4 style={{ margin: '0 0 6px 0', fontSize: '0.8125rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   Recommended Counter-Mechanisms

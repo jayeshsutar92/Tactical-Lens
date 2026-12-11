@@ -175,7 +175,7 @@ export const AnalysisDetailPage: FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {/* Top Header & Breadcrumbs */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', minWidth: 0 }}>
           <Link to="/history">
             <Button variant="ghost" size="sm" icon={<ArrowLeft size={16} />}>
               Archive
@@ -196,7 +196,7 @@ export const AnalysisDetailPage: FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Calendar size={12} />
             {new Date(analysis.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
@@ -238,13 +238,13 @@ export const AnalysisDetailPage: FC = () => {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <Sparkles size={16} color="var(--color-pitch)" />
               <span style={{ fontSize: '0.8125rem', fontWeight: 700, color: 'var(--color-pitch-light)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
                 Tactical Situation at a Glance
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <Badge variant="tactical">
                 {analysis.analysis.situation_overview.match_phase?.replace(/_/g, ' ').toUpperCase() || 'IN POSSESSION'}
               </Badge>
@@ -350,7 +350,7 @@ export const AnalysisDetailPage: FC = () => {
       ) : null}
 
       {/* View Tabs: Tactical Breakdown Report vs AI Follow-up Discussion */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-default)', paddingBottom: '8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderBottom: '1px solid var(--border-default)', paddingBottom: '8px', flexWrap: 'wrap' }}>
         <button
           type="button"
           className="pl-btn pl-btn-ghost pl-btn-sm"

@@ -165,7 +165,11 @@ export const FollowUpConversation: FC<FollowUpConversationProps> = ({
                     borderRadius: 'var(--radius-full)',
                     backgroundColor: 'var(--bg-canvas)',
                     border: '1px solid var(--border-default)',
-                    padding: '6px 12px',
+                    padding: '8px 12px',
+                    height: 'auto',
+                    minHeight: '36px',
+                    whiteSpace: 'normal',
+                    lineHeight: 1.35,
                     color: 'var(--text-secondary)',
                     transition: 'all var(--transition-fast)',
                     cursor: isSubmitting ? 'not-allowed' : 'pointer',
@@ -351,6 +355,7 @@ export const FollowUpConversation: FC<FollowUpConversationProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
                 padding: '12px 16px',
                 borderRadius: 'var(--radius-md)',
                 backgroundColor: 'rgba(239, 68, 68, 0.1)',
@@ -406,8 +411,8 @@ export const FollowUpConversation: FC<FollowUpConversationProps> = ({
           )}
 
           {/* Input Form */}
-          <form onSubmit={handleFormSubmit} style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-            <div style={{ position: 'relative', flex: 1 }}>
+          <form onSubmit={handleFormSubmit} style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 0 }}>
               <input
                 type="text"
                 className="pl-input"

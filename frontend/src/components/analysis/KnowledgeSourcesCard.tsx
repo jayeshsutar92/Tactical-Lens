@@ -20,7 +20,7 @@ export const KnowledgeSourcesCard: FC<KnowledgeSourcesCardProps> = ({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader style={{ flexWrap: 'wrap' }}>
         <div>
           <CardTitle>
             <BookOpen size={18} color="var(--color-pitch)" />
@@ -35,7 +35,7 @@ export const KnowledgeSourcesCard: FC<KnowledgeSourcesCardProps> = ({
         </Badge>
       </CardHeader>
       <CardContent>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))', gap: '12px' }}>
           {sources.map((source, idx) => {
             const similarityPercent = Math.round(source.relevance_score * 100)
 

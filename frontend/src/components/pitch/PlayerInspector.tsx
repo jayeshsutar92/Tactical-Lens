@@ -164,7 +164,7 @@ export const PlayerInspector: FC<PlayerInspectorProps> = ({
         {/* Editable Controls */}
         {editable && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '76px 96px 1fr', gap: '10px' }}>
+            <div className="pl-inspector-fields-grid">
               <Input
                 id="inspector-player-number"
                 label="Number"

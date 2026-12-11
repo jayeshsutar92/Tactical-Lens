@@ -1,6 +1,8 @@
 import {
+  type CSSProperties,
   type FC,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -141,8 +143,19 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   } | null>(null)
   const dragStartPosRef = useRef<{ x: number; y: number } | null>(null)
   const hasDraggedRef = useRef<boolean>(false)
+  const activePointerIdRef = useRef<number | null>(null)
 
   const stopDragging = useCallback(() => {
+    if (activePointerIdRef.current !== null && svgRef.current) {
+      try {
+        if (svgRef.current.hasPointerCapture?.(activePointerIdRef.current)) {
+          svgRef.current.releasePointerCapture(activePointerIdRef.current)
+        }
+      } catch {
+        // Ignore if pointer capture is already released
+      }
+      activePointerIdRef.current = null
+    }
     if (draggingEntityRef.current || draggingEntity) {
       draggingEntityRef.current = null
       setDraggingEntity(null)
@@ -152,6 +165,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
   // Global listeners to cleanly release dragging and allow Escape to deselect
   useEffect(() => {
     const handleGlobalUp = () => {
+      activePointerIdRef.current = null
       if (draggingEntityRef.current) {
         draggingEntityRef.current = null
         setDraggingEntity(null)
@@ -160,6 +174,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
 
     const handleGlobalKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
+        activePointerIdRef.current = null
         if (draggingEntityRef.current) {
           draggingEntityRef.current = null
           setDraggingEntity(null)
@@ -170,11 +185,13 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
     }
 
     window.addEventListener('pointerup', handleGlobalUp)
+    window.addEventListener('pointercancel', handleGlobalUp)
     window.addEventListener('mouseup', handleGlobalUp)
     window.addEventListener('keydown', handleGlobalKeyDown)
 
     return () => {
       window.removeEventListener('pointerup', handleGlobalUp)
+      window.removeEventListener('pointercancel', handleGlobalUp)
       window.removeEventListener('mouseup', handleGlobalUp)
       window.removeEventListener('keydown', handleGlobalKeyDown)
     }
@@ -191,17 +208,17 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
     [onOrientationChange],
   )
 
-  // Converts client mouse event into canonical 105x68m pitch coordinates regardless of orientation
-  const getPitchCoords = useCallback(
-    (e: MouseEvent<SVGSVGElement>): { x: number; y: number } => {
+  // Converts client pointer/mouse coordinates into canonical 105x68m pitch coordinates regardless of orientation
+  const getPitchCoordsFromClient = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } => {
       const svg = svgRef.current
       if (!svg) return { x: 52.5, y: 34.0 }
 
       const ctm = svg.getScreenCTM()
       if (ctm) {
         const point = svg.createSVGPoint()
-        point.x = e.clientX
-        point.y = e.clientY
+        point.x = clientX
+        point.y = clientY
         const svgPoint = point.matrixTransform(ctm.inverse())
         return unprojectPoint(svgPoint.x, svgPoint.y, orientation)
       }
@@ -213,23 +230,26 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
       const offsetX = (rect.width - renderedW) / 2
       const offsetY = (rect.height - renderedH) / 2
 
-      const svgX = ((e.clientX - rect.left - offsetX) / renderedW) * viewport.width - viewport.padding
-      const svgY = ((e.clientY - rect.top - offsetY) / renderedH) * viewport.height - viewport.padding
+      const svgX = ((clientX - rect.left - offsetX) / renderedW) * viewport.width - viewport.padding
+      const svgY = ((clientY - rect.top - offsetY) / renderedH) * viewport.height - viewport.padding
       return unprojectPoint(svgX, svgY, orientation)
     },
     [orientation, viewport],
   )
 
-  const handleMouseMove = (e: MouseEvent<SVGSVGElement>) => {
-    const coords = getPitchCoords(e)
+  const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const coords = getPitchCoordsFromClient(e.clientX, e.clientY)
     setHoveredCoords(coords)
 
     const activeEntity = draggingEntityRef.current || draggingEntity
 
     if (editable && activeEntity) {
-      // If mouse button is not held down, stop dragging immediately
-      if (e.buttons !== 1) {
+      // Only check mouse button state for mouse pointers; touch pointers do not reliably report buttons === 1
+      if (e.pointerType === 'mouse' && e.buttons !== 1) {
         stopDragging()
+        return
+      }
+      if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
         return
       }
 
@@ -267,17 +287,31 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
     }
   }
 
-  const handleMouseUp = () => {
+  const handlePointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return
     stopDragging()
   }
 
-  const handleMouseLeave = () => {
+  const handlePointerLeave = (e: ReactPointerEvent<SVGSVGElement>) => {
     setHoveredCoords(null)
+    // Keep dragging if touch/mouse pointer is captured on the SVG container
+    if (activePointerIdRef.current !== null && svgRef.current?.hasPointerCapture?.(e.pointerId)) {
+      return
+    }
     stopDragging()
+  }
+
+  const captureActivePointer = (pointerId: number) => {
+    activePointerIdRef.current = pointerId
+    try {
+      svgRef.current?.setPointerCapture?.(pointerId)
+    } catch {
+      // Ignore environments without pointer capture support
+    }
   }
 
   const handlePlayerPointerDown = (
-    e: MouseEvent | React.PointerEvent,
+    e: ReactPointerEvent<SVGGElement>,
     player: Player,
     team: 'attacking' | 'defending',
   ) => {
@@ -286,6 +320,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
     hasDraggedRef.current = false
 
     if (editable) {
+      captureActivePointer(e.pointerId)
       const entity = { id: player.id, type: team }
       draggingEntityRef.current = entity
       setDraggingEntity(entity)
@@ -313,12 +348,13 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
     }
   }
 
-  const handleBallPointerDown = (e: MouseEvent | React.PointerEvent) => {
+  const handleBallPointerDown = (e: ReactPointerEvent<SVGGElement>) => {
     e.stopPropagation()
     dragStartPosRef.current = { x: e.clientX, y: e.clientY }
     hasDraggedRef.current = false
 
     if (editable) {
+      captureActivePointer(e.pointerId)
       const entity = { id: 'match_ball', type: 'ball' as const }
       draggingEntityRef.current = entity
       setDraggingEntity(entity)
@@ -611,32 +647,31 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
 
       {/* Main Pitch Canvas */}
       <div
-        style={{
-          position: 'relative',
-          width: '100%',
-          height: isVertical ? 'min(76vh, 700px)' : height,
-          minHeight: isVertical ? '440px' : undefined,
-          maxHeight: isVertical ? '82vh' : undefined,
-          backgroundColor: '#07120c',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: editable ? (draggingEntity ? 'grabbing' : 'crosshair') : 'default',
-          userSelect: 'none',
-          transition: 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
+        className={`pl-pitch-stage ${isVertical ? 'is-vertical' : 'is-horizontal'}`}
+        style={
+          {
+            '--pl-pitch-desktop-height': typeof height === 'number' ? `${height}px` : height,
+            cursor: editable ? (draggingEntity ? 'grabbing' : 'crosshair') : 'default',
+            transition: 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+          } as CSSProperties & Record<'--pl-pitch-desktop-height', string>
+        }
       >
         <svg
           ref={svgRef}
           viewBox={viewport.viewBox}
           preserveAspectRatio="xMidYMid meet"
-          style={{ width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', display: 'block' }}
-          onMouseMove={handleMouseMove}
-          onPointerMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          onPointerLeave={handleMouseLeave}
-          onMouseUp={handleMouseUp}
-          onPointerUp={handleMouseUp}
+          style={{
+            width: '100%',
+            height: '100%',
+            maxWidth: '100%',
+            maxHeight: '100%',
+            display: 'block',
+            touchAction: editable && draggingEntity ? 'none' : 'pan-y',
+          }}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           onClick={handlePitchClick}
         >
           <defs>
@@ -1208,8 +1243,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 <g
                   key={player.id}
                   transform={`translate(${playerPt.x}, ${playerPt.y})`}
-                  style={{ cursor: editable ? 'grab' : 'pointer' }}
-                  onMouseDown={(e) => handlePlayerPointerDown(e, player, 'attacking')}
+                  style={{ cursor: editable ? 'grab' : 'pointer', touchAction: editable ? 'none' : 'auto' }}
                   onPointerDown={(e) => handlePlayerPointerDown(e, player, 'attacking')}
                   onClick={(e) => handlePlayerClick(e, player, 'attacking')}
                 >
@@ -1359,8 +1393,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                 <g
                   key={player.id}
                   transform={`translate(${playerPt.x}, ${playerPt.y})`}
-                  style={{ cursor: editable ? 'grab' : 'pointer' }}
-                  onMouseDown={(e) => handlePlayerPointerDown(e, player, 'defending')}
+                  style={{ cursor: editable ? 'grab' : 'pointer', touchAction: editable ? 'none' : 'auto' }}
                   onPointerDown={(e) => handlePlayerPointerDown(e, player, 'defending')}
                   onClick={(e) => handlePlayerClick(e, player, 'defending')}
                 >
@@ -1582,8 +1615,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
               <g
                 id="matchBall"
                 transform={`translate(${ballPt.x}, ${ballPt.y})`}
-                style={{ cursor: editable ? 'grab' : 'pointer' }}
-                onMouseDown={handleBallPointerDown}
+                style={{ cursor: editable ? 'grab' : 'pointer', touchAction: editable ? 'none' : 'auto' }}
                 onPointerDown={handleBallPointerDown}
                 onClick={handleBallClick}
               >
@@ -1612,15 +1644,15 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: '8px',
-          padding: '10px 20px',
+          gap: '8px 12px',
+          padding: '10px 16px',
           backgroundColor: '#0a0f18',
           borderTop: '1px solid var(--border-subtle)',
           fontSize: '0.75rem',
           color: 'var(--text-muted)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px 14px', flexWrap: 'wrap' }}>
           <span>
             Pitch Dimensions:{' '}
             <strong>{isVertical ? '68m × 105m (Vertical)' : '105m × 68m'}</strong>

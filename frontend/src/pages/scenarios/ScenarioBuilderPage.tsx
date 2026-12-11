@@ -583,16 +583,9 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
       )}
 
       {/* Main Studio Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.8fr) minmax(360px, 1fr)',
-          gap: '24px',
-          alignItems: 'start',
-        }}
-      >
+      <div className="pl-studio-grid">
         {/* Left Column: Interactive Pitch */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <TacticalPitch
             attackingTeam={attackingTeam}
             defendingTeam={defendingTeam}
@@ -636,7 +629,7 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
         </div>
 
         {/* Right Column: Inspector & Form Configuration Tabs */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           {/* Active Player Inspector in Editable Mode */}
           <PlayerInspector
             player={selectedPlayer?.player || null}
@@ -654,35 +647,37 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
 
           {/* Form Tabs */}
           <Card>
-            <CardHeader style={{ padding: '12px 16px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              <Button
-                variant={activeTab === 'basic' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('basic')}
-              >
-                Metadata
-              </Button>
-              <Button
-                variant={activeTab === 'attacking' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('attacking')}
-              >
-                Attacking Team
-              </Button>
-              <Button
-                variant={activeTab === 'defending' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('defending')}
-              >
-                Defending Team
-              </Button>
-              <Button
-                variant={activeTab === 'context' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('context')}
-              >
-                Match & Ball
-              </Button>
+            <CardHeader style={{ padding: '12px 16px' }}>
+              <div className="pl-tabs-scroll" role="tablist" aria-label="Scenario Configuration Tabs">
+                <Button
+                  variant={activeTab === 'basic' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('basic')}
+                >
+                  Metadata
+                </Button>
+                <Button
+                  variant={activeTab === 'attacking' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('attacking')}
+                >
+                  Attacking Team
+                </Button>
+                <Button
+                  variant={activeTab === 'defending' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('defending')}
+                >
+                  Defending Team
+                </Button>
+                <Button
+                  variant={activeTab === 'context' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('context')}
+                >
+                  Match & Ball
+                </Button>
+              </div>
             </CardHeader>
 
             <CardContent style={{ padding: '20px' }}>
@@ -790,13 +785,8 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
                         return (
                           <div
                             key={p.id}
+                            className="pl-roster-row"
                             style={{
-                              display: 'grid',
-                              gridTemplateColumns: '32px 52px 1fr 64px',
-                              alignItems: 'center',
-                              gap: '8px',
-                              padding: '4px 8px',
-                              borderRadius: 'var(--radius-sm)',
                               backgroundColor: isSelected ? 'rgba(56, 189, 248, 0.12)' : 'transparent',
                               border: isSelected ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid transparent',
                             }}
@@ -900,13 +890,8 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
                         return (
                           <div
                             key={p.id}
+                            className="pl-roster-row"
                             style={{
-                              display: 'grid',
-                              gridTemplateColumns: '32px 52px 1fr 64px',
-                              alignItems: 'center',
-                              gap: '8px',
-                              padding: '4px 8px',
-                              borderRadius: 'var(--radius-sm)',
                               backgroundColor: isSelected ? 'rgba(16, 185, 129, 0.12)' : 'transparent',
                               border: isSelected ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid transparent',
                             }}
@@ -954,7 +939,7 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
               {/* Tab 4: Match Context & Ball Coordinates */}
               {activeTab === 'context' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' }}>
                     <Input
                       label="Match Minute"
                       type="number"
@@ -1017,7 +1002,7 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
                     <div style={{ fontSize: '0.8125rem', color: 'var(--color-pitch-light)' }}>
                       {ballPosition.zone}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
                       <Input
                         label="Ball X (0-105m)"
                         type="number"

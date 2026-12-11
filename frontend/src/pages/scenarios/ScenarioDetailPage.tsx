@@ -113,7 +113,7 @@ export const ScenarioDetailPage: FC = () => {
           gap: '16px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <Link to="/scenarios">
             <Button variant="ghost" size="sm" icon={<ArrowLeft size={16} />}>
               Scenarios
@@ -126,7 +126,7 @@ export const ScenarioDetailPage: FC = () => {
           <Badge variant="tactical">{formatMatchPhase(scenario.match_phase)}</Badge>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <Link to={`/builder?edit_id=${scenario.id}`}>
             <Button variant="outline" size="sm" icon={<Edit3 size={14} />}>
               Edit / Rebuild
@@ -169,16 +169,9 @@ export const ScenarioDetailPage: FC = () => {
       </div>
 
       {/* Pitch & Tactical Details Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.8fr) minmax(340px, 1fr)',
-          gap: '24px',
-          alignItems: 'start',
-        }}
-      >
+      <div className="pl-studio-grid">
         {/* Left Column: Interactive Pitch */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           <TacticalPitch
             attackingTeam={scenario.attacking_team}
             defendingTeam={scenario.defending_team}
@@ -207,7 +200,7 @@ export const ScenarioDetailPage: FC = () => {
         </div>
 
         {/* Right Column: Inspector & Context Tabs */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
           {/* Active Player Inspector */}
           <PlayerInspector
             player={selectedPlayer?.player || null}
@@ -222,28 +215,30 @@ export const ScenarioDetailPage: FC = () => {
 
           {/* Context Details Card */}
           <Card>
-            <CardHeader style={{ padding: '12px 16px', display: 'flex', gap: '8px' }}>
-              <Button
-                variant={activeTab === 'context' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('context')}
-              >
-                Match Context
-              </Button>
-              <Button
-                variant={activeTab === 'attacking' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('attacking')}
-              >
-                {scenario.attacking_team.name.split(' ')[0]}
-              </Button>
-              <Button
-                variant={activeTab === 'defending' ? 'primary' : 'ghost'}
-                size="sm"
-                onClick={() => setActiveTab('defending')}
-              >
-                {scenario.defending_team.name.split(' ')[0]}
-              </Button>
+            <CardHeader style={{ padding: '12px 16px' }}>
+              <div className="pl-tabs-scroll">
+                <Button
+                  variant={activeTab === 'context' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('context')}
+                >
+                  Match Context
+                </Button>
+                <Button
+                  variant={activeTab === 'attacking' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('attacking')}
+                >
+                  {scenario.attacking_team.name.split(' ')[0]}
+                </Button>
+                <Button
+                  variant={activeTab === 'defending' ? 'primary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setActiveTab('defending')}
+                >
+                  {scenario.defending_team.name.split(' ')[0]}
+                </Button>
+              </div>
             </CardHeader>
 
             <CardContent style={{ padding: '16px 20px' }}>

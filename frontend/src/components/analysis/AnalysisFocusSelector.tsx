@@ -59,14 +59,8 @@ export const AnalysisFocusSelector: FC<AnalysisFocusSelectorProps> = ({
       <div
         role="group"
         aria-label="Analysis Focus"
+        className="pl-focus-toggle"
         style={{
-          display: 'inline-flex',
-          alignItems: 'stretch',
-          padding: '3px',
-          borderRadius: 'var(--radius-md)',
-          backgroundColor: 'var(--bg-canvas)',
-          border: '1px solid var(--border-default)',
-          gap: '4px',
           width: compact ? 'auto' : '100%',
         }}
       >
@@ -94,23 +88,16 @@ export const AnalysisFocusSelector: FC<AnalysisFocusSelectorProps> = ({
               aria-pressed={isActive}
               title={opt.description}
               onClick={() => onChange(opt.value)}
+              className="pl-focus-toggle-btn"
               style={{
-                flex: compact ? '0 0 auto' : 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
+                flex: compact ? '0 1 auto' : '1 1 180px',
                 padding: compact ? '5px 10px' : '7px 11px',
-                borderRadius: 'calc(var(--radius-md) - 2px)',
                 border: isActive ? `1px solid ${activeBorder}` : '1px solid transparent',
                 backgroundColor: isActive ? activeBg : 'transparent',
                 color: isActive ? activeColor : 'var(--text-muted)',
                 fontSize: compact ? '0.75rem' : '0.8125rem',
                 fontWeight: isActive ? 600 : 500,
-                fontFamily: 'var(--font-sans)',
                 cursor: disabled ? 'not-allowed' : 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all var(--transition-fast)',
               }}
             >
               <Icon size={14} />

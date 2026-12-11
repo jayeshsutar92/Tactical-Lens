@@ -38,22 +38,9 @@ export const DashboardPage: FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
       {/* Hero Banner */}
-      <div
-        style={{
-          padding: '36px',
-          borderRadius: 'var(--radius-xl)',
-          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(9, 13, 22, 0.95) 100%)',
-          border: '1px solid rgba(16, 185, 129, 0.25)',
-          boxShadow: 'var(--shadow-md)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '24px',
-        }}
-      >
-        <div style={{ maxWidth: '640px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+      <div className="pl-dashboard-hero">
+        <div style={{ maxWidth: '640px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
             <Badge variant="pitch" icon={<Zap size={12} />}>
               Tactical Analysis Engine
             </Badge>
@@ -61,15 +48,7 @@ export const DashboardPage: FC = () => {
               Football Intelligence Grounded in Spatial Science
             </span>
           </div>
-          <h2
-            style={{
-              margin: '0 0 12px 0',
-              fontSize: '2rem',
-              fontWeight: 700,
-              letterSpacing: '-0.02em',
-              color: 'var(--text-primary)',
-            }}
-          >
+          <h2 className="pl-dashboard-hero-title">
             Welcome to TacticalLens
           </h2>
           <p style={{ margin: 0, fontSize: '1rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
@@ -96,8 +75,8 @@ export const DashboardPage: FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-          gap: '20px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+          gap: '16px',
         }}
       >
         <Card>
@@ -192,8 +171,8 @@ export const DashboardPage: FC = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))',
-          gap: '24px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
+          gap: '20px',
         }}
       >
         {/* Scenarios Preview */}
@@ -230,13 +209,14 @@ export const DashboardPage: FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: '12px',
+                      flexWrap: 'wrap',
+                      gap: '10px 12px',
                       transition: 'border-color var(--transition-fast)',
                     }}
                   >
                     <Link
                       to={`/scenarios/${scenario.id}`}
-                      style={{ textDecoration: 'none', flex: 1, minWidth: 0 }}
+                      style={{ textDecoration: 'none', flex: '1 1 200px', minWidth: 0 }}
                     >
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
                         {scenario.title}

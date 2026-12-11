@@ -50,43 +50,43 @@ function getInitials(displayName: string): string {
   return displayName.slice(0, 2).toUpperCase()
 }
 
-export const AppHeader: FC = () => {
+export interface AppHeaderProps {
+  drawerOpen?: boolean
+  onToggleDrawer?: () => void
+  onCloseDrawer?: () => void
+  toggleBtnRef?: React.RefObject<HTMLButtonElement | null>
+}
+
+export const AppHeader: FC<AppHeaderProps> = ({
+  drawerOpen: controlledOpen,
+  onToggleDrawer,
+  onCloseDrawer,
+  toggleBtnRef: externalToggleRef,
+}) => {
   const { isHealthy, isChecking } = useHealthCheck(20000)
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
 
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [isLoggingOut, setIsLoggingOut] = useState(false)
-  const drawerRef = useRef<HTMLElement>(null)
-  const toggleBtnRef = useRef<HTMLButtonElement>(null)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const internalToggleRef = useRef<HTMLButtonElement>(null)
+  const toggleBtnRef = externalToggleRef ?? internalToggleRef
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node
-      if (
-        drawerRef.current &&
-        !drawerRef.current.contains(target) &&
-        toggleBtnRef.current &&
-        !toggleBtnRef.current.contains(target)
-      ) {
-        setDrawerOpen(false)
-      }
+  const isControlled = controlledOpen !== undefined
+  const drawerOpen = isControlled ? controlledOpen : internalOpen
+
+  const handleToggle = () => {
+    if (onToggleDrawer) {
+      onToggleDrawer()
+    } else {
+      setInternalOpen((prev) => !prev)
     }
+  }
 
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setDrawerOpen(false)
-      }
+  const handleClose = () => {
+    if (onCloseDrawer) {
+      onCloseDrawer()
+    } else {
+      setInternalOpen(false)
     }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    window.addEventListener('keydown', handleEscape)
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside)
-      window.removeEventListener('keydown', handleEscape)
-    }
-  }, [])
+  }
 
   const status = isChecking
     ? 'checking'
@@ -96,25 +96,6 @@ export const AppHeader: FC = () => {
         ? 'disconnected'
         : 'checking'
 
-  const displayName = user ? getDisplayName(user.name, user.email) : ''
-  const initials = displayName ? getInitials(displayName) : 'TL'
-  const navItems: DrawerNavItem[] =
-    user?.role === 'admin'
-      ? [...DRAWER_NAV_ITEMS, { to: '/admin', label: 'Admin Panel', icon: ShieldCheck, badge: 'ADMIN' }]
-      : DRAWER_NAV_ITEMS
-
-  const handleLogout = async () => {
-    if (isLoggingOut) return
-    setIsLoggingOut(true)
-    try {
-      await logout()
-      setDrawerOpen(false)
-      navigate('/login', { replace: true })
-    } finally {
-      setIsLoggingOut(false)
-    }
-  }
-
   return (
     <>
       <header className="pl-header">
@@ -123,13 +104,13 @@ export const AppHeader: FC = () => {
             ref={toggleBtnRef}
             type="button"
             className={`pl-header-menu-toggle${drawerOpen ? ' is-open' : ''}`}
-            onClick={() => setDrawerOpen((prev) => !prev)}
+            onClick={handleToggle}
             aria-expanded={drawerOpen}
             aria-controls="workspace-left-drawer"
             aria-label={drawerOpen ? 'Close navigation panel' : 'Open navigation panel'}
             title={drawerOpen ? 'Collapse navigation panel' : 'Expand navigation panel'}
           >
-            {drawerOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+            {drawerOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
           </button>
 
           <Link to="/" className="pl-header-brand" title="TacticalLens Home">
@@ -190,9 +171,94 @@ export const AppHeader: FC = () => {
         </div>
       </header>
 
+      {!isControlled && (
+        <WorkspaceDrawer
+          drawerOpen={drawerOpen}
+          onClose={handleClose}
+          toggleBtnRef={toggleBtnRef}
+        />
+      )}
+    </>
+  )
+}
+
+export interface WorkspaceDrawerProps {
+  drawerOpen: boolean
+  onClose: () => void
+  toggleBtnRef?: React.RefObject<HTMLButtonElement | null>
+}
+
+export const WorkspaceDrawer: FC<WorkspaceDrawerProps> = ({
+  drawerOpen,
+  onClose,
+  toggleBtnRef,
+}) => {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const drawerRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const isOverlayViewport = () => window.matchMedia('(max-width: 1023px)').matches
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (!drawerOpen || !isOverlayViewport()) return
+      const target = event.target as Node
+      if (
+        drawerRef.current &&
+        !drawerRef.current.contains(target) &&
+        (!toggleBtnRef?.current || !toggleBtnRef.current.contains(target))
+      ) {
+        onClose()
+      }
+    }
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && drawerOpen) {
+        onClose()
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    window.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [drawerOpen, onClose, toggleBtnRef])
+
+  const displayName = user ? getDisplayName(user.name, user.email) : ''
+  const initials = displayName ? getInitials(displayName) : 'TL'
+  const navItems: DrawerNavItem[] =
+    user?.role === 'admin'
+      ? [...DRAWER_NAV_ITEMS, { to: '/admin', label: 'Admin Panel', icon: ShieldCheck, badge: 'ADMIN' }]
+      : DRAWER_NAV_ITEMS
+
+  const handleRouteSelect = () => {
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      onClose()
+    }
+  }
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return
+    setIsLoggingOut(true)
+    try {
+      await logout()
+      onClose()
+      navigate('/login', { replace: true })
+    } finally {
+      setIsLoggingOut(false)
+    }
+  }
+
+  return (
+    <>
       <div
         className={`pl-left-drawer-backdrop${drawerOpen ? ' is-open' : ''}`}
-        onClick={() => setDrawerOpen(false)}
+        onClick={onClose}
         aria-hidden="true"
       />
 
@@ -291,7 +357,7 @@ export const AppHeader: FC = () => {
                 type="button"
                 tabIndex={drawerOpen ? 0 : -1}
                 onClick={() => {
-                  setDrawerOpen(false)
+                  handleRouteSelect()
                   setProfileOpen(true)
                 }}
                 style={{
@@ -353,7 +419,7 @@ export const AppHeader: FC = () => {
                 key={item.to}
                 to={item.to}
                 tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => setDrawerOpen(false)}
+                onClick={handleRouteSelect}
                 className={({ isActive }) =>
                   `pl-drawer-nav-link${isActive ? ' active' : ''}`
                 }

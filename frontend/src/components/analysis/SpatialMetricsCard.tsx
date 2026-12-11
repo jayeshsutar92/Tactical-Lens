@@ -29,7 +29,7 @@ export const SpatialMetricsCard: FC<SpatialMetricsCardProps> = ({ metrics }) => 
         <Badge variant="tactical">Deterministic Geometry Tools</Badge>
       </CardHeader>
       <CardContent>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '16px' }}>
           {/* Primary Pressure */}
           <div
             style={{
@@ -163,7 +163,7 @@ export const SpatialMetricsCard: FC<SpatialMetricsCardProps> = ({ metrics }) => 
             <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
               Passing Lanes ({passing_lane_summary.total_outlets} available outfield outlets):
             </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <Badge variant="pitch">
                 {passing_lane_summary.open} Open Escape Routes
               </Badge>

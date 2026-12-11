@@ -107,7 +107,7 @@ export const HistoryPage: FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
               gap: '16px',
             }}
           >
@@ -162,6 +162,8 @@ export const HistoryPage: FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '10px',
                       paddingTop: '10px',
                       borderTop: '1px solid var(--border-subtle)',
                       fontSize: '0.75rem',
@@ -173,7 +175,7 @@ export const HistoryPage: FC = () => {
                       {new Date(session.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
                     </span>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       {session.scenarioId && (
                         <Link to={`/builder?edit_id=${session.scenarioId}`}>
                           <Button variant="ghost" size="sm" icon={<Edit3 size={13} />} title="Edit / Rebuild Scenario">
