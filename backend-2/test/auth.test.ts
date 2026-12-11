@@ -28,6 +28,23 @@ describe('Authentication & Authorization Integration Suite', () => {
   let userATokens: { accessToken: string; refreshToken: string; userId: string };
   let userBTokens: { accessToken: string; refreshToken: string; userId: string };
   let userAScenarioId: string;
+  let csrfToken = '';
+
+  const csrfFetch = (url: string, init: RequestInit = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      return globalThis.fetch(url, init);
+    }
+
+    const headers = new Headers(init.headers);
+    const existingCookie = headers.get('Cookie');
+    const csrfCookie = `csrf_token=${csrfToken}`;
+    headers.set('Cookie', existingCookie ? `${existingCookie}; ${csrfCookie}` : csrfCookie);
+    if (!headers.has('X-CSRF-Token')) {
+      headers.set('X-CSRF-Token', csrfToken);
+    }
+    return globalThis.fetch(url, { ...init, headers });
+  };
 
   beforeAll(async () => {
     const app = createApp();
@@ -44,6 +61,10 @@ describe('Authentication & Authorization Integration Suite', () => {
     // Reset rate limiters for fresh test environment
     authRateLimiter.resetKey('127.0.0.1');
     globalApiLimiter.resetKey('127.0.0.1');
+
+    const csrfRes = await globalThis.fetch(`${baseUrl}/api/v1/auth/csrf-token`);
+    const csrfData = await csrfRes.json();
+    csrfToken = csrfData.csrfToken;
   });
 
   afterAll(async () => {
@@ -78,7 +99,7 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('User Registration (POST /api/v1/auth/register)', () => {
     it('rejects registration with weak passwords (< 10 chars, missing special symbol)', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -94,7 +115,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('rejects registration with invalid email format', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -110,7 +131,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('rejects registration with unexpected injected fields (.strict)', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -128,7 +149,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('successfully registers User A with 201, safe user object, tokens, and HttpOnly cookies', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(testUserA),
@@ -164,7 +185,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('rejects duplicate email registration with 409 Conflict', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(testUserA),
@@ -177,7 +198,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('registers User B for cross-user permission tests', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(testUserB),
@@ -198,7 +219,7 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('User Login (POST /api/v1/auth/login)', () => {
     it('rejects wrong password with HTTP 401 and generic error message', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -213,7 +234,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('rejects non-existent email with identical HTTP 401 generic message to prevent enumeration', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -228,7 +249,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('successfully logs in with valid credentials and sets cookies', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -253,7 +274,7 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('Auth Middleware Guard (GET /api/v1/auth/me)', () => {
     it('rejects unauthenticated request with HTTP 401 Unauthorized', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/me`);
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/me`);
       expect(res.status).toBe(401);
       const data = await res.json();
       expect(data.error.code).toBe('UNAUTHORIZED');
@@ -261,7 +282,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('rejects forged/tampered JWT with HTTP 401', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/me`, {
         headers: { Authorization: 'Bearer forged.token.signature' },
       });
       expect(res.status).toBe(401);
@@ -270,7 +291,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('accepts valid Bearer token in Authorization header', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/me`, {
         headers: { Authorization: `Bearer ${userATokens.accessToken}` },
       });
       expect(res.status).toBe(200);
@@ -281,7 +302,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('accepts valid access token from HttpOnly cookie', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/me`, {
         headers: {
           Cookie: `${ACCESS_COOKIE_NAME}=${userATokens.accessToken}`,
         },
@@ -297,7 +318,7 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('Token Refresh (POST /api/v1/auth/refresh)', () => {
     it('refreshes token successfully and returns new rotated token pair', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -317,7 +338,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       userATokens.refreshToken = data.refresh_token;
 
       // Attempting to reuse old refresh token should be rejected
-      const reuseRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      const reuseRes = await csrfFetch(`${baseUrl}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -333,7 +354,7 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('Logout (POST /api/v1/auth/logout)', () => {
     it('clears auth cookies and revokes session', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/logout`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -344,10 +365,11 @@ describe('Authentication & Authorization Integration Suite', () => {
       expect(res.status).toBe(200);
       const setCookies = res.headers.get('set-cookie') || '';
       expect(setCookies).toContain(`${ACCESS_COOKIE_NAME}=;`);
+      expect(setCookies).toContain('csrf_token=;');
       expect(setCookies).toContain('Max-Age=0');
 
       // Subsequent refresh with revoked token should fail
-      const refreshAfterLogout = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      const refreshAfterLogout = await csrfFetch(`${baseUrl}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -357,7 +379,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       expect(refreshAfterLogout.status).toBe(401);
 
       // Re-login User A for remaining tests
-      const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      const loginRes = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -383,7 +405,7 @@ describe('Authentication & Authorization Integration Suite', () => {
 
       try {
         // Non-existent email
-        const resNonExistent = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+        const resNonExistent = await csrfFetch(`${baseUrl}/api/v1/auth/forgot-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: 'nobody_here@example.com' }),
@@ -397,7 +419,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         expect(emailSpy).not.toHaveBeenCalled();
 
         // Valid email
-        const resValid = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+        const resValid = await csrfFetch(`${baseUrl}/api/v1/auth/forgot-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: testUserA.email }),
@@ -432,7 +454,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         const newPassword = 'NewTactical@Password2026!';
 
         // Test reset password with weak password
-        const weakReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        const weakReset = await csrfFetch(`${baseUrl}/api/v1/auth/reset-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ token: rawToken, new_password: 'short' }),
@@ -440,7 +462,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         expect(weakReset.status).toBe(422);
 
         // Successfully reset password
-        const successReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        const successReset = await csrfFetch(`${baseUrl}/api/v1/auth/reset-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ token: rawToken, new_password: newPassword }),
@@ -448,7 +470,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         expect(successReset.status).toBe(200);
 
         // Reusing a consumed token must be rejected (single-use)
-        const reusedReset = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        const reusedReset = await csrfFetch(`${baseUrl}/api/v1/auth/reset-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ token: rawToken, new_password: 'AnotherValid@Password2026!' }),
@@ -456,7 +478,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         expect(reusedReset.status).toBe(400);
 
         // Verify old password fails
-        const oldLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        const oldLogin = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: testUserA.email, password: testUserA.password }),
@@ -464,7 +486,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         expect(oldLogin.status).toBe(401);
 
         // Verify new password succeeds
-        const newLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        const newLogin = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: testUserA.email, password: newPassword }),
@@ -486,7 +508,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         .mockResolvedValue({ messageId: 'mock-brevo-id' });
 
       try {
-        const res = await fetch(`${baseUrl}/api/v1/auth/forgot-password`, {
+        const res = await csrfFetch(`${baseUrl}/api/v1/auth/forgot-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: testUserA.email }),
@@ -501,7 +523,7 @@ describe('Authentication & Authorization Integration Suite', () => {
           .set({ expires_at: new Date(Date.now() - 60_000).toISOString() })
           .where(eq(passwordResetTokens.token_hash, tokenHash));
 
-        const expiredRes = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        const expiredRes = await csrfFetch(`${baseUrl}/api/v1/auth/reset-password`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ token: rawToken, new_password: 'ExpiredAttempt@Password2026!' }),
@@ -522,7 +544,7 @@ describe('Authentication & Authorization Integration Suite', () => {
 
       // Execute 5 attempts
       for (let i = 0; i < 5; i++) {
-        await fetch(`${baseUrl}/api/v1/auth/login`, {
+        await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -533,7 +555,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       }
 
       // 6th attempt should be blocked with 429
-      const blockedRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      const blockedRes = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -556,15 +578,15 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('Data Isolation & 3-Starter-Scenario Onboarding', () => {
     it('rejects unauthenticated requests to /api/v1/scenarios and /api/v1/analysis with 401', async () => {
-      const scenRes = await fetch(`${baseUrl}/api/v1/scenarios`);
+      const scenRes = await csrfFetch(`${baseUrl}/api/v1/scenarios`);
       expect(scenRes.status).toBe(401);
 
-      const analRes = await fetch(`${baseUrl}/api/v1/analysis`);
+      const analRes = await csrfFetch(`${baseUrl}/api/v1/analysis`);
       expect(analRes.status).toBe(401);
     });
 
     it('seeds strictly 3 starter scenarios for newly registered User A without exposing Admin Parker library', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios`, {
         headers: {
           Authorization: `Bearer ${userATokens.accessToken}`,
         },
@@ -610,7 +632,7 @@ describe('Authentication & Authorization Integration Suite', () => {
         ball_position: { x: 76.0, y: 54.0 },
       };
 
-      const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -627,7 +649,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('hides User A custom scenario from User B scenario list', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios`, {
         headers: {
           Authorization: `Bearer ${userBTokens.accessToken}`,
         },
@@ -640,7 +662,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('forbids User B from viewing User A scenario by ID with 403 Forbidden', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
         headers: {
           Authorization: `Bearer ${userBTokens.accessToken}`,
         },
@@ -652,7 +674,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('allows User A to update their own scenario', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -669,7 +691,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('forbids User B from modifying User A scenario with 403 Forbidden', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -687,7 +709,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('forbids User B from analyzing User A scenario with 403 Forbidden', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/analysis`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/analysis`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -704,7 +726,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('forbids User B from deleting User A scenario with 403 Forbidden', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${userBTokens.accessToken}`,
@@ -717,7 +739,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('allows User A to delete their own scenario', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/scenarios/${userAScenarioId}`, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${userATokens.accessToken}`,
@@ -734,7 +756,7 @@ describe('Authentication & Authorization Integration Suite', () => {
   // =========================================================================
   describe('User Profile Details (PATCH /api/v1/auth/profile)', () => {
     it('rejects unauthenticated profile update with 401 Unauthorized', async () => {
-      const res = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/auth/profile`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ favorite_club: 'Arsenal FC' }),
@@ -744,7 +766,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('rejects empty payload or unexpected fields via .strict() Zod validation with 422', async () => {
-      const emptyRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+      const emptyRes = await csrfFetch(`${baseUrl}/api/v1/auth/profile`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -754,7 +776,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       });
       expect(emptyRes.status).toBe(422);
 
-      const injectedRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+      const injectedRes = await csrfFetch(`${baseUrl}/api/v1/auth/profile`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -769,7 +791,7 @@ describe('Authentication & Authorization Integration Suite', () => {
     });
 
     it('updates profile fields for User A and persists across GET /api/v1/auth/me', async () => {
-      const updateRes = await fetch(`${baseUrl}/api/v1/auth/profile`, {
+      const updateRes = await csrfFetch(`${baseUrl}/api/v1/auth/profile`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -794,7 +816,7 @@ describe('Authentication & Authorization Integration Suite', () => {
       expect(updateData.user.password_hash).toBeUndefined();
 
       // Verify persistence via /me
-      const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      const meRes = await csrfFetch(`${baseUrl}/api/v1/auth/me`, {
         headers: {
           Authorization: `Bearer ${userATokens.accessToken}`,
         },

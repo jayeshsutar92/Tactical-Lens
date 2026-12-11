@@ -159,6 +159,7 @@ describe('Security Controls: Knowledge Query Validation', () => {
 describe('Security Controls: Admin Guard on Knowledge Seeding', () => {
   let server: Server;
   let baseUrl: string;
+  let csrfToken = '';
 
   beforeAll(async () => {
     process.env.ADMIN_SEED_SECRET = 'test-secret-123';
@@ -172,6 +173,10 @@ describe('Security Controls: Admin Guard on Knowledge Seeding', () => {
         resolve();
       });
     });
+
+    const csrfRes = await fetch(`${baseUrl}/api/v1/auth/csrf-token`);
+    const csrfData = await csrfRes.json();
+    csrfToken = csrfData.csrfToken;
   });
 
   afterAll(async () => {
@@ -184,6 +189,10 @@ describe('Security Controls: Admin Guard on Knowledge Seeding', () => {
   it('rejects POST /api/v1/knowledge/seed when X-Admin-Secret header is missing with HTTP 403', async () => {
     const res = await fetch(`${baseUrl}/api/v1/knowledge/seed`, {
       method: 'POST',
+      headers: {
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
     });
     expect(res.status).toBe(403);
     const body = await res.json();
@@ -195,6 +204,8 @@ describe('Security Controls: Admin Guard on Knowledge Seeding', () => {
     const res = await fetch(`${baseUrl}/api/v1/knowledge/seed`, {
       method: 'POST',
       headers: {
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
         'X-Admin-Secret': 'wrong-secret',
       },
     });
@@ -209,6 +220,7 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
   let server: Server;
   let baseUrl: string;
   let testToken: string;
+  let csrfToken = '';
 
   beforeAll(async () => {
     testToken = generateAccessToken({
@@ -227,6 +239,10 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
         resolve();
       });
     });
+
+    const csrfRes = await fetch(`${baseUrl}/api/v1/auth/csrf-token`);
+    const csrfData = await csrfRes.json();
+    csrfToken = csrfData.csrfToken;
   });
 
   afterAll(async () => {
@@ -241,6 +257,8 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${testToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
       },
       body: JSON.stringify({
         title: 'Valid Scenario Title',
@@ -262,6 +280,8 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${testToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
       },
       body: JSON.stringify({}),
     });
@@ -278,6 +298,8 @@ describe('Security Controls: Strict Zod Schemas & Non-Empty Updates', () => {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${testToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
       },
       body: JSON.stringify({
         scenario_id: '11111111-1111-1111-1111-111111111111',

@@ -77,6 +77,7 @@ Tactical-Lens/
 - [x] **Enterprise Security Hardening:**
   - Strict CORS whitelist configuration preventing untrusted cross-origin requests.
   - Tiered rate limiting: `globalApiLimiter` (100 req / 15 min), `aiComputeLimiter` (10 req / 1 min), and `authRateLimiter` (5 req / 15 min).
+  - Layered, stateless CSRF protection (`backend-2/src/middleware/csrfProtection.ts` + `frontend/src/api/client.ts`): blends the Double-Submit Cookie pattern (`csrf_token` readable cookie + `X-CSRF-Token` header verified via `crypto.timingSafeEqual`) with `Origin`/`Referer` whitelist and Fetch Metadata (`Sec-Fetch-Site`) perimeter validation across `POST`/`PUT`/`PATCH`/`DELETE` routes on `/api/v1/*`, hydrated via `GET /api/v1/auth/csrf-token` and rotated on `/login`, `/register`, `/refresh` (and cleared on `/logout`) with `SameSite=None; Secure` support in cross-origin production deployments.
   - Helmet HTTP security headers with cross-origin resource policy.
   - Production database error sanitization preventing schema/constraint leaks.
   - Request body parser limits (500kb max) and `.strict()` Zod schema validation across all endpoints.
@@ -84,15 +85,15 @@ Tactical-Lens/
 - [x] **User Authentication & Data Isolation (Phase 4):**
   - Database schema and automated migration for `users`, `refresh_tokens`, and `password_reset_tokens` with relational foreign keys.
   - Password hashing with bcrypt (cost factor >= 12).
-  - Short-lived JWT access tokens and rotating refresh tokens stored in `HttpOnly`, `Secure`, `SameSite=Strict` cookies.
-  - Auth endpoints (`/api/v1/auth`): `/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/me`.
+  - Short-lived JWT access tokens and rotating refresh tokens stored in `HttpOnly`, `Secure`, `SameSite=Strict` cookies in dev/test (`SameSite=None; Secure` in cross-site production), paired with a JS-readable `csrf_token` double-submit cookie.
+  - Auth endpoints (`/api/v1/auth`): `/csrf-token`, `/register`, `/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/me`, `/profile`.
   - Constant-time password verification and generic error messages (`"Invalid email or password"`) preventing user enumeration.
   - 32-byte crypto random reset tokens with SHA-256 database hashing, 20-minute expiry, atomic single-use invalidation, active session revocation on password reset, and live **Brevo** email delivery (`EmailService` via `POST https://api.brevo.com/v3/smtp/email` -> `${FRONTEND_URL}/reset-password?token=<rawToken>`) without exposing tokens in API responses.
   - User-scoped scenario persistence: Scenarios track `user_id`, preventing unauthorized cross-user modifications and deletions (HTTP 403 Forbidden).
 - [x] **Frontend Authentication UI, Route Gating & User Isolation (Phase 5):**
   - Animated auth flow views (`/login`, `/register`, `/forgot-password`, `/reset-password`) with inline field validation, password complexity checklist, and loading states.
   - Public Landing Page (`/`) paired with `ProtectedRoute` session gating on all core workspace routes (`/dashboard`, `/builder`, `/scenarios`, `/analysis`, `/history`) and header user profile/sign-out menu.
-  - Cookie-based `ApiClient` (`credentials: 'include'`) with single-flight silent token refresh (`POST /api/v1/auth/refresh`) on `401 Unauthorized` responses—zero auth tokens stored in browser storage.
+  - Cookie-based `ApiClient` (`credentials: 'include'`) with automatic `X-CSRF-Token` attachment (`readCsrfCookie` + in-memory cache + `GET /api/v1/auth/csrf-token` hydration) on state-changing requests and single-flight silent token refresh (`POST /api/v1/auth/refresh`) on `401 Unauthorized` responses—zero auth tokens stored in browser storage.
   - Strict User A / User B isolation: `localStorage` caches (`recentAnalyses.ts`) scoped by `userId` and cleared on logout, legacy un-scoped keys purged, and `AppLayout` keyed by active `user.id` to tear down all in-memory state on account switches.
 - [x] **Admin Pre-Built Library & 3-Scenario User Onboarding (Phase 6):**
   - Assigned all pre-built tactical scenarios exclusively to `Admin Parker` (`adminoftactics10@gmail.com`) via `backend-2/src/scripts/assignPrebuiltScenarios.ts` (`npm run assign:prebuilt`) driven by `ADMIN_EMAIL` / `ADMIN_PASSWORD` env vars, removing all unowned/global rows.
@@ -151,7 +152,7 @@ npx tsc -b
 # Frontend production build
 npm run build
 
-# Backend-2 type checking & test suite (109 tests across 14 test suites)
+# Backend-2 type checking & test suite (116 tests across 15 test suites)
 cd backend-2
 npm run typecheck
 npm test

@@ -55,11 +55,77 @@ export const getBaseUrl = (): string => {
 export class ApiClient {
   private baseUrl: string
   private refreshPromise: Promise<boolean> | null = null
+  private csrfPromise: Promise<string | null> | null = null
+  private csrfTokenCache: string | null = null
   private sessionExpiredListeners = new Set<() => void>()
   private tokenRefreshedListeners = new Set<(user: AuthUser) => void>()
 
   constructor(baseUrl?: string) {
     this.baseUrl = baseUrl || getBaseUrl()
+  }
+
+  clearCsrfToken(): void {
+    this.csrfTokenCache = null
+    this.csrfPromise = null
+  }
+
+  private readCsrfCookie(): string | null {
+    if (typeof document === 'undefined' || !document.cookie) return null
+    const cookies = document.cookie.split(';')
+    for (const entry of cookies) {
+      const idx = entry.indexOf('=')
+      if (idx === -1) continue
+      const key = entry.slice(0, idx).trim()
+      if (key === 'csrf_token') {
+        const val = decodeURIComponent(entry.slice(idx + 1).trim())
+        return val || null
+      }
+    }
+    return null
+  }
+
+  private isStateChangingMethod(method?: string): boolean {
+    const normalized = (method || 'GET').toUpperCase()
+    return normalized === 'POST' || normalized === 'PUT' || normalized === 'PATCH' || normalized === 'DELETE'
+  }
+
+  private async fetchCsrfToken(): Promise<string | null> {
+    try {
+      const response = await fetch(this.buildUrl('/auth/csrf-token'), {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+        },
+      })
+      if (!response.ok) return null
+      const data = (await response.json().catch(() => null)) as { csrfToken?: string } | null
+      const fromCookie = this.readCsrfCookie()
+      const resolved = fromCookie || (typeof data?.csrfToken === 'string' ? data.csrfToken : null)
+      if (resolved) {
+        this.csrfTokenCache = resolved
+      }
+      return resolved
+    } catch {
+      return null
+    }
+  }
+
+  private async ensureCsrfToken(): Promise<string | null> {
+    const cookieToken = this.readCsrfCookie()
+    if (cookieToken) {
+      this.csrfTokenCache = cookieToken
+      return cookieToken
+    }
+    if (this.csrfTokenCache) {
+      return this.csrfTokenCache
+    }
+    if (!this.csrfPromise) {
+      this.csrfPromise = this.fetchCsrfToken().finally(() => {
+        this.csrfPromise = null
+      })
+    }
+    return this.csrfPromise
   }
 
   onSessionExpired(listener: () => void): () => void {
@@ -95,13 +161,19 @@ export class ApiClient {
     const timeoutId = setTimeout(() => controller.abort(), 15000)
 
     try {
+      const csrfToken = await this.ensureCsrfToken()
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      }
+      if (csrfToken) {
+        headers['X-CSRF-Token'] = csrfToken
+      }
+
       const response = await fetch(this.buildUrl('/auth/refresh'), {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
+        headers,
         signal: controller.signal,
       })
 
@@ -113,7 +185,13 @@ export class ApiClient {
 
       const contentType = response.headers.get('content-type')
       if (contentType && contentType.includes('application/json')) {
-        const data = (await response.json()) as { user?: AuthUser }
+        const data = (await response.json()) as { user?: AuthUser; csrf_token?: string }
+        const freshCookie = this.readCsrfCookie()
+        if (freshCookie) {
+          this.csrfTokenCache = freshCookie
+        } else if (typeof data?.csrf_token === 'string' && data.csrf_token) {
+          this.csrfTokenCache = data.csrf_token
+        }
         if (data?.user) {
           this.notifyTokenRefreshed(data.user)
         }
@@ -156,12 +234,22 @@ export class ApiClient {
     const { params, timeoutMs = 25000, headers = {}, skipAuthRefresh = false, ...rest } = options
 
     const url = this.buildUrl(path, params)
+    const isMutation = this.isStateChangingMethod(rest.method)
+    const csrfHeaders: Record<string, string> = {}
+    if (isMutation) {
+      const csrfToken = await this.ensureCsrfToken()
+      if (csrfToken) {
+        csrfHeaders['X-CSRF-Token'] = csrfToken
+      }
+    }
+
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
     const mergedHeaders: HeadersInit = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...csrfHeaders,
       ...headers,
     }
 
@@ -219,6 +307,19 @@ export class ApiClient {
         }
 
         throw new ApiClientError(errorMessage, response.status, errorCode, details)
+      }
+
+      if (typeof responseData === 'object' && responseData !== null) {
+        const cleanPath = path.startsWith('/') ? path : `/${path}`
+        const resRecord = responseData as Record<string, unknown>
+        const freshCookie = this.readCsrfCookie()
+        if (cleanPath.startsWith('/auth/logout')) {
+          this.clearCsrfToken()
+        } else if (freshCookie) {
+          this.csrfTokenCache = freshCookie
+        } else if (typeof resRecord.csrf_token === 'string' && resRecord.csrf_token) {
+          this.csrfTokenCache = resRecord.csrf_token
+        }
       }
 
       return responseData as T

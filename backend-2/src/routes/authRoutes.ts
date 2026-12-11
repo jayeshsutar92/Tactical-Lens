@@ -13,6 +13,7 @@ import {
 
 export const authRouter = Router();
 
+authRouter.get('/csrf-token', AuthController.getCsrfToken);
 authRouter.post('/register', validateBody(registerSchema), AuthController.register);
 authRouter.post('/login', authRateLimiter, validateBody(loginSchema), AuthController.login);
 authRouter.post('/refresh', AuthController.refresh);

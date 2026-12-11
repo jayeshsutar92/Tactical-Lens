@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { config } from './config/env.js';
+import { csrfProtection } from './middleware/csrfProtection.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestLogger } from './middleware/logging.js';
 import { globalApiLimiter } from './middleware/rateLimiters.js';
@@ -27,7 +28,7 @@ export function createApp(): Express {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-CSRF-Token'],
     })
   );
 
@@ -50,8 +51,9 @@ export function createApp(): Express {
     });
   });
 
-  // 5. Global API Rate Limiter
+  // 5. Global API Rate Limiter & Blended CSRF Protection
   app.use('/api', globalApiLimiter);
+  app.use(config.apiPrefix, csrfProtection);
 
   // 6. Versioned API Router
   app.use(config.apiPrefix, apiV1Router);

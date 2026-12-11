@@ -2,7 +2,9 @@ import type { Request, Response, NextFunction } from 'express';
 import { AuthService } from '../services/authService.js';
 import {
   clearAuthCookies,
+  clearCsrfCookie,
   setAuthCookies,
+  setCsrfCookie,
   REFRESH_COOKIE_NAME,
 } from '../utils/cookies.js';
 import type {
@@ -15,6 +17,11 @@ import type {
 import { UnauthorizedError } from '../utils/errors.js';
 
 export class AuthController {
+  public static getCsrfToken(_req: Request, res: Response): void {
+    const csrfToken = setCsrfCookie(res);
+    res.status(200).json({ csrfToken });
+  }
+
   public static async register(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { user, accessToken, refreshToken } = await AuthService.register(
@@ -22,12 +29,14 @@ export class AuthController {
       );
 
       setAuthCookies(res, accessToken, refreshToken);
+      const csrfToken = setCsrfCookie(res);
 
       res.status(201).json({
         user,
         message: 'Account registered successfully.',
         access_token: accessToken,
         refresh_token: refreshToken,
+        csrf_token: csrfToken,
       });
     } catch (err) {
       next(err);
@@ -41,12 +50,14 @@ export class AuthController {
       );
 
       setAuthCookies(res, accessToken, refreshToken);
+      const csrfToken = setCsrfCookie(res);
 
       res.status(200).json({
         user,
         message: 'Login successful.',
         access_token: accessToken,
         refresh_token: refreshToken,
+        csrf_token: csrfToken,
       });
     } catch (err) {
       next(err);
@@ -63,12 +74,14 @@ export class AuthController {
       const { user, accessToken, refreshToken } = await AuthService.refreshToken(token);
 
       setAuthCookies(res, accessToken, refreshToken);
+      const csrfToken = setCsrfCookie(res);
 
       res.status(200).json({
         user,
         message: 'Tokens refreshed successfully.',
         access_token: accessToken,
         refresh_token: refreshToken,
+        csrf_token: csrfToken,
       });
     } catch (err) {
       next(err);
@@ -83,6 +96,7 @@ export class AuthController {
 
       await AuthService.logout(token);
       clearAuthCookies(res);
+      clearCsrfCookie(res);
 
       res.status(200).json({
         message: 'Successfully logged out.',

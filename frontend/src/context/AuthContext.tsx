@@ -67,6 +67,7 @@ export const AuthProvider: FC<AuthProviderProps> = ({ children }) => {
     } catch {
       // Even if network logout fails, clear client state completely
     } finally {
+      apiClient.clearCsrfToken()
       clearUserScopedAnalyses(prevUserId)
       applyUserSession(null)
       setSessionNotice(null)

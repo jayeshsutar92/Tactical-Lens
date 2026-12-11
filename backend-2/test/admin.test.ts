@@ -31,6 +31,23 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
   let regularUserId = '';
   let regularAccessToken = '';
   let disposableUserId = '';
+  let csrfToken = '';
+
+  const csrfFetch = (url: string, init: RequestInit = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      return globalThis.fetch(url, init);
+    }
+
+    const headers = new Headers(init.headers);
+    const existingCookie = headers.get('Cookie');
+    const csrfCookie = `csrf_token=${csrfToken}`;
+    headers.set('Cookie', existingCookie ? `${existingCookie}; ${csrfCookie}` : csrfCookie);
+    if (!headers.has('X-CSRF-Token')) {
+      headers.set('X-CSRF-Token', csrfToken);
+    }
+    return globalThis.fetch(url, { ...init, headers });
+  };
 
   beforeAll(async () => {
     const app = createApp();
@@ -45,8 +62,12 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     globalApiLimiter.resetKey('127.0.0.1');
     adminApiLimiter.resetKey('127.0.0.1');
 
+    const csrfRes = await globalThis.fetch(`${baseUrl}/api/v1/auth/csrf-token`);
+    const csrfData = await csrfRes.json();
+    csrfToken = csrfData.csrfToken;
+
     // Register 3 isolated accounts
-    const resAdminReg = await fetch(`${baseUrl}/api/v1/auth/register`, {
+    const resAdminReg = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(adminCandidate),
@@ -58,7 +79,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     // Promote account to admin in DB (mirrors `npm run grant:admin`) and log in cleanly for admin JWT
     await db.update(users).set({ role: 'admin' }).where(eq(users.id, adminId));
 
-    const resAdminLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    const resAdminLogin = await csrfFetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: adminCandidate.email, password: adminCandidate.password }),
@@ -68,7 +89,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     adminAccessToken = adminLoginData.access_token;
     expect(adminLoginData.user.role).toBe('admin');
 
-    const resRegUser = await fetch(`${baseUrl}/api/v1/auth/register`, {
+    const resRegUser = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(regularUser),
@@ -78,7 +99,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     regularUserId = regUserData.user.id;
     regularAccessToken = regUserData.access_token;
 
-    const resDispUser = await fetch(`${baseUrl}/api/v1/auth/register`, {
+    const resDispUser = await csrfFetch(`${baseUrl}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(disposableUser),
@@ -101,12 +122,12 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
   });
 
   it('rejects unauthenticated requests to /api/v1/admin/* with 401 Unauthorized', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/admin/users`);
+    const res = await csrfFetch(`${baseUrl}/api/v1/admin/users`);
     expect(res.status).toBe(401);
   });
 
   it('returns 403 Forbidden for standard non-admin users even with spoofed headers', async () => {
-    const listRes = await fetch(`${baseUrl}/api/v1/admin/users`, {
+    const listRes = await csrfFetch(`${baseUrl}/api/v1/admin/users`, {
       headers: {
         Authorization: `Bearer ${regularAccessToken}`,
         'X-User-Role': 'admin',
@@ -114,7 +135,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     });
     expect(listRes.status).toBe(403);
 
-    const roleRes = await fetch(`${baseUrl}/api/v1/admin/users/${disposableUserId}/role`, {
+    const roleRes = await csrfFetch(`${baseUrl}/api/v1/admin/users/${disposableUserId}/role`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${regularAccessToken}`,
@@ -125,7 +146,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     });
     expect(roleRes.status).toBe(403);
 
-    const deleteRes = await fetch(`${baseUrl}/api/v1/admin/users/${disposableUserId}`, {
+    const deleteRes = await csrfFetch(`${baseUrl}/api/v1/admin/users/${disposableUserId}`, {
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${regularAccessToken}`,
@@ -136,7 +157,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
   });
 
   it('allows admin to list registered users without exposing password hashes or reset tokens', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+    const res = await csrfFetch(`${baseUrl}/api/v1/admin/users`, {
       headers: { Authorization: `Bearer ${adminAccessToken}` },
     });
 
@@ -162,7 +183,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
 
   it('allows admin to promote/demote other users and enforces strict Zod validation', async () => {
     // Reject unexpected extra fields (.strict() Zod check)
-    const strictFail = await fetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
+    const strictFail = await csrfFetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${adminAccessToken}`,
@@ -173,7 +194,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     expect(strictFail.status).toBe(422);
 
     // Reject unknown role enum
-    const invalidRole = await fetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
+    const invalidRole = await csrfFetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${adminAccessToken}`,
@@ -184,7 +205,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     expect(invalidRole.status).toBe(422);
 
     // Promote standard user to admin
-    const promoteRes = await fetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
+    const promoteRes = await csrfFetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${adminAccessToken}`,
@@ -198,7 +219,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     expect(promoted.user).not.toHaveProperty('password_hash');
 
     // Demote back to user
-    const demoteRes = await fetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
+    const demoteRes = await csrfFetch(`${baseUrl}/api/v1/admin/users/${regularUserId}/role`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${adminAccessToken}`,
@@ -212,7 +233,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
   });
 
   it('blocks active admin from self-demotion or self-deletion', async () => {
-    const selfDemote = await fetch(`${baseUrl}/api/v1/admin/users/${adminId}/role`, {
+    const selfDemote = await csrfFetch(`${baseUrl}/api/v1/admin/users/${adminId}/role`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${adminAccessToken}`,
@@ -222,7 +243,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     });
     expect(selfDemote.status).toBe(400);
 
-    const selfDelete = await fetch(`${baseUrl}/api/v1/admin/users/${adminId}`, {
+    const selfDelete = await csrfFetch(`${baseUrl}/api/v1/admin/users/${adminId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminAccessToken}` },
     });
@@ -245,7 +266,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
       .where(eq(scenarios.user_id, disposableUserId));
     expect(beforeScenarios.length).toBe(3);
 
-    const deleteRes = await fetch(`${baseUrl}/api/v1/admin/users/${disposableUserId}`, {
+    const deleteRes = await csrfFetch(`${baseUrl}/api/v1/admin/users/${disposableUserId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminAccessToken}` },
     });
@@ -272,7 +293,7 @@ describe('Admin Role & User Management Integration Suite (/api/v1/admin)', () =>
     await db.update(users).set({ role: 'user' }).where(eq(users.id, adminId));
 
     try {
-      const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+      const res = await csrfFetch(`${baseUrl}/api/v1/admin/users`, {
         headers: { Authorization: `Bearer ${adminAccessToken}` },
       });
       expect(res.status).toBe(403);
