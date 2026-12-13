@@ -24,6 +24,7 @@ TacticalLens is a full-stack football tactical analysis platform that combines *
   - [1. Database Configuration (PostgreSQL + pgvector)](#1-database-configuration-postgresql--pgvector)
   - [2. Backend Setup (`backend-2/`)](#2-backend-setup-backend-2)
   - [3. Frontend Setup (`frontend/`)](#3-frontend-setup-frontend)
+  - [4. One-Click Startup (`start.bat` on Windows)](#4-one-click-startup-startbat-on-windows)
 - [API Reference](#api-reference)
 - [Roadmap](#roadmap)
 - [License](#license)
@@ -258,6 +259,7 @@ Tactical-Lens/
 │   └── package.json
 │
 ├── backend/                    # Preserved Python reference implementation
+├── start.bat                   # Optional Windows one-click launcher (backend-2 + frontend)
 └── README.md                   # Project documentation
 ```
 
@@ -359,6 +361,19 @@ CREATE EXTENSION IF NOT EXISTS vector;
    npm run dev
    ```
    Open your browser at `http://localhost:5173`.
+
+---
+
+### 4. One-Click Startup (`start.bat` on Windows)
+
+Once PostgreSQL and your `.env` files (`backend-2/.env` and `frontend/.env`) are configured, Windows users can start both servers at once without opening multiple terminals manually:
+
+1. Double-click `start.bat` in the project root (or run `.\start.bat` from a terminal).
+2. The script automatically installs any missing `node_modules` and opens two dedicated terminal windows running:
+   - `backend-2`: `npm run dev` (`http://localhost:8000`)
+   - `frontend`: `npm run dev` (`http://localhost:5173`)
+
+> **Note:** `start.bat` is purely a convenience wrapper and does not modify any frontend or backend code. You can always run the full application without `start.bat` by executing `npm run dev` separately inside `backend-2/` and `frontend/`.
 
 ---
 
