@@ -133,6 +133,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
               <span
                 style={{
+                  fontFamily: 'var(--font-display)',
                   fontSize: '1.025rem',
                   fontWeight: 700,
                   letterSpacing: '-0.02em',

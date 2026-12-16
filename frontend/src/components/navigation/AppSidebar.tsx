@@ -60,6 +60,7 @@ export const AppSidebar: FC = () => {
           <h1
             style={{
               margin: 0,
+              fontFamily: 'var(--font-display)',
               fontSize: '1.125rem',
               fontWeight: 700,
               letterSpacing: '-0.02em',

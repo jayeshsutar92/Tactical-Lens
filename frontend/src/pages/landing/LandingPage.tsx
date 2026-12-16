@@ -706,7 +706,7 @@ export const LandingPage: FC = () => {
                   }}
                 />
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  <h4 className="font-display" style={{ margin: 0, fontSize: '1.125rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                     Live Pitch Demonstration
                   </h4>
                   <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-muted)' }}>

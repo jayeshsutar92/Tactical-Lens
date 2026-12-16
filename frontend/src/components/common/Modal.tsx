@@ -37,7 +37,7 @@ export const Modal: FC<ModalProps> = ({
         <div className="pl-modal-header">
           <div>
             {title && (
-              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              <h3 className="font-display" style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 {title}
               </h3>
             )}

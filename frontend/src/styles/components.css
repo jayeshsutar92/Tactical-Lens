@@ -177,12 +177,31 @@
 
 .pl-card-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 1.125rem;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.font-display,
+.pl-kpi-value,
+.pl-formation-heading {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.pl-kpi-value {
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.pl-formation-heading {
+  letter-spacing: -0.015em;
 }
 
 .pl-card-description {
@@ -957,9 +976,11 @@ select.pl-input option:checked {
 
 .pl-dashboard-hero-title {
   margin: 0 0 10px 0;
+  font-family: var(--font-display);
   font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  line-height: 1.15;
   color: var(--text-primary);
 }
 

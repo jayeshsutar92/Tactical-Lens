@@ -757,7 +757,7 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      <span className="pl-formation-heading" style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         Attacking Squad ({attackingTeam.players.length} Players)
                       </span>
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -862,7 +862,7 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      <span className="pl-formation-heading" style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         Defending Squad ({defendingTeam.players.length} Players)
                       </span>
                       <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>

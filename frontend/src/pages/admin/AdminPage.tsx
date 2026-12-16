@@ -176,7 +176,7 @@ export const AdminPage: FC = () => {
       >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-            <h2 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h2 className="font-display" style={{ margin: 0, fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               Admin User Management
             </h2>
             <Badge variant="pitch">ADMIN ONLY</Badge>
@@ -210,7 +210,7 @@ export const AdminPage: FC = () => {
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Total Users
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+            <div className="pl-kpi-value" style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
               {stats.total}
             </div>
           </CardContent>
@@ -220,7 +220,7 @@ export const AdminPage: FC = () => {
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Administrators
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--color-pitch-light)', marginTop: '4px' }}>
+            <div className="pl-kpi-value" style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--color-pitch-light)', marginTop: '4px' }}>
               {stats.admins}
             </div>
           </CardContent>
@@ -230,7 +230,7 @@ export const AdminPage: FC = () => {
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Active Accounts
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+            <div className="pl-kpi-value" style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
               {stats.active}
             </div>
           </CardContent>
@@ -240,7 +240,7 @@ export const AdminPage: FC = () => {
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Owned Scenarios
             </div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+            <div className="pl-kpi-value" style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
               {stats.scenarios}
             </div>
           </CardContent>

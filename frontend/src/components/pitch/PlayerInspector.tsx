@@ -114,7 +114,7 @@ export const PlayerInspector: FC<PlayerInspectorProps> = ({
               color: '#ffffff',
               fontWeight: 700,
               fontSize: '1.125rem',
-              fontFamily: 'var(--font-mono)',
+              fontFamily: 'var(--font-display)',
             }}
           >
             {player.number}

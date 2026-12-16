@@ -69,9 +69,10 @@
 }
 
 .tl-brand-title {
+  font-family: var(--font-display);
   font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
   margin: 0;
 }
@@ -134,10 +135,11 @@
 }
 
 .tl-hero-title {
-  font-size: 3.25rem;
-  line-height: 1.15;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-family: var(--font-display);
+  font-size: 3.1rem;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
   max-width: 960px;
   margin: 0 auto 20px;
@@ -258,9 +260,11 @@
 }
 
 .tl-section-title {
-  font-size: 2.25rem;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 2.15rem;
+  font-weight: 700;
   letter-spacing: -0.02em;
+  line-height: 1.15;
   color: var(--text-primary);
   margin: 0 0 16px;
 }
@@ -338,8 +342,10 @@
 }
 
 .tl-card-title {
-  font-size: 1.25rem;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
   font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
   margin: 0 0 10px;
 }
@@ -435,8 +441,10 @@
 }
 
 .tl-step-title {
+  font-family: var(--font-display);
   font-size: 1.125rem;
   font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
   margin: 0 0 10px;
 }
@@ -533,9 +541,11 @@
 }
 
 .tl-cta-title {
-  font-size: 2.25rem;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 2.15rem;
+  font-weight: 700;
   letter-spacing: -0.02em;
+  line-height: 1.15;
   color: var(--text-primary);
   margin: 0 0 16px;
 }
@@ -622,7 +632,7 @@
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .tl-hero-title {
-    font-size: 2.75rem;
+    font-size: 2.5rem;
   }
   .tl-grid-3 {
     grid-template-columns: repeat(2, 1fr);
@@ -647,7 +657,7 @@
     padding: 44px 0 36px;
   }
   .tl-hero-title {
-    font-size: 2rem;
+    font-size: 1.85rem;
   }
   .tl-hero-desc {
     font-size: 0.975rem;

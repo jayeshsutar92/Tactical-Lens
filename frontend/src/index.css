@@ -1,6 +1,10 @@
 @import './styles/tokens.css';
 @import './styles/components.css';
 
+:root {
+  --font-display: 'Syne', sans-serif;
+}
+
 *,
 *::before,
 *::after {

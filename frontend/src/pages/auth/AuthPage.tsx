@@ -665,6 +665,7 @@ export const AuthPage: FC<AuthPageProps> = ({ mode }) => {
           <div>
             <div
               style={{
+                fontFamily: 'var(--font-display)',
                 fontSize: '1.125rem',
                 fontWeight: 700,
                 letterSpacing: '-0.02em',

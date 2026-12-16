@@ -433,7 +433,10 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             <span className="pl-pitch-legend-name" title={attackingTeam.name}>
               {attackingTeam.name}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            <span
+              className="pl-formation-heading"
+              style={{ color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
               ({attackingTeam.formation})
             </span>
           </div>
@@ -456,7 +459,10 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
             <span className="pl-pitch-legend-name" title={defendingTeam.name}>
               {defendingTeam.name}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            <span
+              className="pl-formation-heading"
+              style={{ color: 'var(--text-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
               ({defendingTeam.formation})
             </span>
           </div>
@@ -807,6 +813,7 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                       fill="#fbbf24"
                       fontSize="1.6"
                       fontWeight="700"
+                      fontFamily="var(--font-display)"
                       textAnchor="middle"
                       opacity="0.8"
                     >
@@ -1279,12 +1286,12 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                   {/* Player Number */}
                   <text
                     x="0"
-                    y="0.75"
+                    y="0.65"
                     fill="#ffffff"
-                    fontSize="1.8"
+                    fontSize="1.65"
                     fontWeight="700"
                     textAnchor="middle"
-                    fontFamily="var(--font-mono)"
+                    fontFamily="var(--font-display)"
                     pointerEvents="none"
                   >
                     {player.number}
@@ -1467,12 +1474,12 @@ export const TacticalPitch: FC<TacticalPitchProps> = ({
                   {/* Player Number */}
                   <text
                     x="0"
-                    y="0.75"
+                    y="0.65"
                     fill="#ffffff"
-                    fontSize="1.8"
+                    fontSize="1.65"
                     fontWeight="700"
                     textAnchor="middle"
-                    fontFamily="var(--font-mono)"
+                    fontFamily="var(--font-display)"
                     pointerEvents="none"
                   >
                     {player.number}

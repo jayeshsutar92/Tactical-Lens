@@ -39,7 +39,7 @@ export const EmptyState: FC<EmptyStateProps> = ({ icon, title, description, acti
           {icon}
         </div>
       )}
-      <h4 style={{ margin: '0 0 8px 0', fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+      <h4 className="font-display" style={{ margin: '0 0 8px 0', fontSize: '1.125rem', fontWeight: 700, color: 'var(--text-primary)' }}>
         {title}
       </h4>
       <p style={{ margin: '0 0 20px 0', fontSize: '0.875rem', color: 'var(--text-secondary)', maxWidth: '420px' }}>

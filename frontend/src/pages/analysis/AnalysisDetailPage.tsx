@@ -190,7 +190,7 @@ export const AnalysisDetailPage: FC = () => {
                 <Badge variant="danger">{analysis.pressing_intensity} Intensity</Badge>
               )}
             </div>
-            <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h2 className="font-display" style={{ margin: 0, fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               {analysis.scenario_title}
             </h2>
           </div>

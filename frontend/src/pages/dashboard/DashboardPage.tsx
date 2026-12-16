@@ -86,7 +86,7 @@ export const DashboardPage: FC = () => {
                 <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   Available Scenarios
                 </span>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+                <div className="pl-kpi-value" style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
                   {loadingScenarios ? <LoadingSpinner size="sm" /> : scenarios?.length ?? 0}
                 </div>
               </div>
@@ -115,7 +115,7 @@ export const DashboardPage: FC = () => {
                 <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   Curated Tactical Topics
                 </span>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+                <div className="pl-kpi-value" style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
                   {loadingTopics ? <LoadingSpinner size="sm" /> : topics?.length ?? 0}
                 </div>
               </div>
@@ -144,7 +144,7 @@ export const DashboardPage: FC = () => {
                 <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   AI Analysis Models
                 </span>
-                <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
+                <div className="pl-kpi-value" style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
                   Llama 3.3 70B
                 </div>
               </div>

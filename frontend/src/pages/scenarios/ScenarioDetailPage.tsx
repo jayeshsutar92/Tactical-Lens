@@ -153,6 +153,7 @@ export const ScenarioDetailPage: FC = () => {
       {/* Scenario Title Header */}
       <div>
         <h2
+          className="font-display"
           style={{
             margin: '0 0 6px 0',
             fontSize: '1.75rem',
@@ -294,10 +295,10 @@ export const ScenarioDetailPage: FC = () => {
               {activeTab === 'attacking' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <span className="pl-formation-heading" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                       {scenario.attacking_team.name}
                     </span>
-                    <Badge variant="tactical">{scenario.attacking_team.formation}</Badge>
+                    <Badge variant="tactical" className="pl-formation-heading">{scenario.attacking_team.formation}</Badge>
                   </div>
                   {scenario.attacking_team.players.map((p) => (
                     <div
@@ -329,10 +330,10 @@ export const ScenarioDetailPage: FC = () => {
               {activeTab === 'defending' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <span className="pl-formation-heading" style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                       {scenario.defending_team.name}
                     </span>
-                    <Badge variant="pitch">{scenario.defending_team.formation}</Badge>
+                    <Badge variant="pitch" className="pl-formation-heading">{scenario.defending_team.formation}</Badge>
                   </div>
                   {scenario.defending_team.players.map((p) => (
                     <div

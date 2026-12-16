@@ -144,7 +144,7 @@ export const AnalysisPage: FC = () => {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
         <div>
-          <h2 style={{ margin: '0 0 4px 0', fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+          <h2 className="font-display" style={{ margin: '0 0 4px 0', fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
             AI Tactical Analysis Studio
           </h2>
           <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
@@ -452,7 +452,7 @@ export const AnalysisPage: FC = () => {
                       Situation: <strong style={{ color: 'var(--text-primary)' }}>{selectedScenario.tactical_situation}</strong>
                     </span>
                     <span>
-                      Build-up: <strong style={{ color: '#38bdf8' }}>{selectedScenario.attacking_team.formation}</strong> vs Press: <strong style={{ color: '#10b981' }}>{selectedScenario.defending_team.formation}</strong>
+                      Build-up: <strong className="pl-formation-heading" style={{ color: '#38bdf8' }}>{selectedScenario.attacking_team.formation}</strong> vs Press: <strong className="pl-formation-heading" style={{ color: '#10b981' }}>{selectedScenario.defending_team.formation}</strong>
                     </span>
                   </div>
                 </CardContent>
