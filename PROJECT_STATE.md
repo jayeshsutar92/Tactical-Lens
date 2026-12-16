@@ -132,6 +132,9 @@ Tactical-Lens/
   - Clicking the left-side toggle smoothly slides open/collapses the left navigation panel (`#workspace-left-drawer`) with exact top-to-bottom sequence: **Profile Name** (avatar + full name + `My Profile` / `Sign Out`), **Dashboard**, **Match Session**, **Scenario Builder**, **AI Analysis**, and **History of analysis**, closing cleanly on item selection, outside click, Escape key, or re-toggle, while keeping pitch width unobstructed (`1560px` container).
   - Removed the route-gated `"Sign in to continue to <path>."` redirect banner in `AuthPage.tsx` on logout/unauthenticated redirects and removed the `"Landing Overview"` button from `DashboardPage.tsx`.
   - Extended PostgreSQL `users` table & Drizzle schema (`mobile_number`, `favorite_club`, `preferred_role`, `tactical_style`) and added authenticated `GET /api/v1/auth/me` + `.strict()` Zod-validated `PATCH /api/v1/auth/profile` persistence (`ProfileModal.tsx`).
+- [x] **Engineering-Led `README.md` & One-Click Windows Launcher:**
+  - Added root `start.bat` convenience script launching `backend-2` and `frontend` dev servers without altering application code.
+  - Rewrote root `README.md` as a concise engineering and product brief covering the problem statement, requirements/scope, deterministic-first + RAG + security architecture decisions, solved challenges, user feedback iteration loop, and quick-start guide.
 
 ---
 
