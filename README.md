@@ -5,9 +5,9 @@ TacticalLens combines an interactive `105×68m` / `68×105m` SVG tactics board, 
 
 ---
 
-## 1. The "Why" — Problem Statement
+## 1. The REAL Problem 
 
-Football coaches, analysts, and fans generally face two broken workflows when dissecting match tactics:
+Football fans generally face two broken workflows when dissecting match tactics:
 
 - **Static tactics boards** let you drag player magnets around a pitch, but offer zero feedback on whether a passing lane is actually blocked, how compact a defensive block is, or where pressing traps force play.
 - **Generic LLM chatbots** hallucinate player distances, passing angles, and tactical geometry because raw text prompts have no mathematical awareness of `(x, y)` pitch coordinates.
