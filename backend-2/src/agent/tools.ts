@@ -1,0 +1,507 @@
+import { tool } from '@langchain/core/tools';
+import { z } from 'zod';
+import {
+  SUPPORTED_FORMATIONS,
+  buildTeamFromFormation,
+  clampPitchCoordinate,
+} from '../data/formations.js';
+import { db } from '../db/index.js';
+import { get18Zone } from '../engine/pitchZones.js';
+import { ScenarioTool } from '../engine/scenarioTool.js';
+import { TacticalEngine } from '../engine/tacticalEngine.js';
+import type { Player, ScenarioResponse, ScenarioUpdateInput } from '../schemas/scenario.js';
+import { KnowledgeService } from '../services/knowledgeService.js';
+import { ScenarioService } from '../services/scenarioService.js';
+import { logger } from '../utils/logger.js';
+
+export interface AgentToolContext {
+  userId: string;
+  getActiveScenarioId: () => string | null;
+}
+
+const playerOverrideSchema = z.object({
+  matchNumber: z.number().int().min(1).max(99).optional(),
+  matchRole: z.string().min(1).max(16).optional(),
+  name: z.string().min(1).max(80).optional(),
+  number: z.number().int().min(1).max(99).optional(),
+  role: z.string().min(1).max(16).optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+});
+
+const customPlayerSchema = z.object({
+  id: z.string().min(1).optional(),
+  number: z.number().int().min(1).max(99),
+  name: z.string().min(1).max(80),
+  role: z.string().min(1).max(16),
+  x: z.number(),
+  y: z.number(),
+});
+
+const teamInputSchema = z.object({
+  name: z.string().min(2).max(100),
+  formation: z.enum(SUPPORTED_FORMATIONS).default('4-3-3'),
+  players: z.array(customPlayerSchema).min(1).max(11).optional(),
+  playerOverrides: z.array(playerOverrideSchema).max(11).optional(),
+});
+
+export const createScenarioToolSchema = z.object({
+  title: z.string().min(3).max(255),
+  description: z.string().max(1500).optional(),
+  match_phase: z
+    .enum([
+      'high_press',
+      'mid_block',
+      'low_block',
+      'counter_press',
+      'build_up',
+      'transition',
+      'defensive_transition',
+    ])
+    .default('high_press'),
+  tactical_situation: z.string().min(3).max(100),
+  attacking_team: teamInputSchema,
+  defending_team: teamInputSchema,
+  ball_position: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      z: z.number().min(0).max(30).optional(),
+      zone: z.string().max(100).optional(),
+    })
+    .optional(),
+});
+
+export const updatePlayersAndBallSchema = z.object({
+  scenarioId: z.string().uuid().optional(),
+  playerUpdates: z
+    .array(
+      z.object({
+        team: z.enum(['attacking', 'defending']),
+        selector: z.object({
+          number: z.number().int().min(1).max(99).optional(),
+          role: z.string().min(1).max(16).optional(),
+          name: z.string().min(1).max(80).optional(),
+        }),
+        changes: z.object({
+          name: z.string().min(1).max(80).optional(),
+          number: z.number().int().min(1).max(99).optional(),
+          role: z.string().min(1).max(16).optional(),
+          x: z.number().optional(),
+          y: z.number().optional(),
+        }),
+      })
+    )
+    .max(22)
+    .optional(),
+  ballPosition: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      z: z.number().min(0).max(30).optional(),
+      zone: z.string().max(100).optional(),
+    })
+    .optional(),
+});
+
+export const searchRagSchema = z.object({
+  query: z.string().min(2).max(400),
+  topic: z.string().min(2).max(80).optional(),
+  topK: z.number().int().min(1).max(8).default(4),
+});
+
+export const runGeometryAnalysisSchema = z.object({
+  scenarioId: z.string().uuid().optional(),
+});
+
+function applyTeamOverrides(
+  players: Player[],
+  overrides?: Array<z.infer<typeof playerOverrideSchema>>
+): Player[] {
+  if (!overrides || overrides.length === 0) return players;
+
+  const updated = players.map((p) => ({ ...p, position: { ...p.position } }));
+  for (const ov of overrides) {
+    const idx = updated.findIndex(
+      (p) =>
+        (ov.matchNumber !== undefined && p.number === ov.matchNumber) ||
+        (ov.matchRole !== undefined &&
+          p.role.toLowerCase() === ov.matchRole.trim().toLowerCase())
+    );
+    if (idx === -1) continue;
+
+    const target = updated[idx];
+    const nextPos =
+      ov.x !== undefined || ov.y !== undefined
+        ? clampPitchCoordinate(ov.x ?? target.position.x, ov.y ?? target.position.y)
+        : target.position;
+
+    updated[idx] = {
+      ...target,
+      name: ov.name?.trim() || target.name,
+      number: ov.number ?? target.number,
+      role: ov.role?.trim() || target.role,
+      position: nextPos,
+    };
+  }
+  return updated;
+}
+
+/**
+ * Pure helper persisting a new 105x68m scenario strictly under `userId`
+ * with all player and ball coordinates clamped within [1..104] x [1..67].
+ */
+export async function executeCreateScenario(
+  input: z.infer<typeof createScenarioToolSchema>,
+  userId: string
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  activeScenarioId: string;
+  scenario: ScenarioResponse;
+}> {
+  const attBase = buildTeamFromFormation(
+    'attacking',
+    input.attacking_team.formation,
+    input.attacking_team.name,
+    input.attacking_team.players
+  );
+  const defBase = buildTeamFromFormation(
+    'defending',
+    input.defending_team.formation,
+    input.defending_team.name,
+    input.defending_team.players
+  );
+
+  const attackingTeam = {
+    ...attBase,
+    players: applyTeamOverrides(attBase.players, input.attacking_team.playerOverrides),
+  };
+  const defendingTeam = {
+    ...defBase,
+    players: applyTeamOverrides(defBase.players, input.defending_team.playerOverrides),
+  };
+
+  const clampedBall = clampPitchCoordinate(
+    input.ball_position?.x ?? 52.5,
+    input.ball_position?.y ?? 34.0
+  );
+  const ballZone = input.ball_position?.zone?.trim() || get18Zone(clampedBall.x, clampedBall.y).name;
+
+  const created = await ScenarioService.createScenario(
+    {
+      title: input.title.trim(),
+      description: input.description?.trim() ?? null,
+      match_phase: input.match_phase,
+      tactical_situation: input.tactical_situation.trim(),
+      attacking_team: attackingTeam,
+      defending_team: defendingTeam,
+      ball_position: {
+        x: clampedBall.x,
+        y: clampedBall.y,
+        z: input.ball_position?.z ?? 0,
+        zone: ballZone,
+      },
+      match_context: {
+        pitch_dimensions: { length: 105, width: 68 },
+      },
+    },
+    userId
+  );
+
+  return {
+    ok: true,
+    boardMutated: true,
+    activeScenarioId: created.id,
+    scenario: created,
+  };
+}
+
+function findPlayerIndex(
+  players: Player[],
+  selector: { number?: number; role?: string; name?: string }
+): number {
+  if (selector.number !== undefined) {
+    const byNum = players.findIndex((p) => p.number === selector.number);
+    if (byNum !== -1) return byNum;
+  }
+  if (selector.role) {
+    const roleLower = selector.role.trim().toLowerCase();
+    const byRole = players.findIndex((p) => p.role.toLowerCase() === roleLower);
+    if (byRole !== -1) return byRole;
+  }
+  if (selector.name) {
+    const nameLower = selector.name.trim().toLowerCase();
+    const exact = players.findIndex((p) => p.name.toLowerCase() === nameLower);
+    if (exact !== -1) return exact;
+    return players.findIndex((p) => p.name.toLowerCase().includes(nameLower));
+  }
+  return -1;
+}
+
+/**
+ * Pure helper mutating specific players or the ball on `targetScenarioId`,
+ * validating user ownership (`userId`) and clamping coordinates to [1..104] x [1..67].
+ */
+export async function executeUpdatePlayersAndBall(
+  input: z.infer<typeof updatePlayersAndBallSchema>,
+  userId: string,
+  activeScenarioId: string | null
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  activeScenarioId: string;
+  updatedPlayersCount: number;
+  ballPosition: ScenarioResponse['ball_position'];
+  scenario: ScenarioResponse;
+}> {
+  const targetId = input.scenarioId || activeScenarioId;
+  if (!targetId) {
+    throw new Error(
+      'No active scenario ID is available. Create or select a scenario before updating players or the ball.'
+    );
+  }
+
+  const existing = await ScenarioService.getScenarioById(targetId, userId);
+
+  const attackingPlayers = existing.attacking_team.players.map((p) => ({
+    ...p,
+    position: { ...p.position },
+  }));
+  const defendingPlayers = existing.defending_team.players.map((p) => ({
+    ...p,
+    position: { ...p.position },
+  }));
+
+  let updatedPlayersCount = 0;
+
+  for (const upd of input.playerUpdates ?? []) {
+    const roster = upd.team === 'attacking' ? attackingPlayers : defendingPlayers;
+    const idx = findPlayerIndex(roster, upd.selector);
+    if (idx === -1) continue;
+
+    const current = roster[idx];
+    const nextPosition =
+      upd.changes.x !== undefined || upd.changes.y !== undefined
+        ? clampPitchCoordinate(
+            upd.changes.x ?? current.position.x,
+            upd.changes.y ?? current.position.y
+          )
+        : current.position;
+
+    roster[idx] = {
+      ...current,
+      name: upd.changes.name?.trim() || current.name,
+      number: upd.changes.number ?? current.number,
+      role: upd.changes.role?.trim() || current.role,
+      position: nextPosition,
+    };
+    updatedPlayersCount++;
+  }
+
+  const updatePayload: ScenarioUpdateInput = {};
+  if ((input.playerUpdates?.length ?? 0) > 0) {
+    updatePayload.attacking_team = {
+      ...existing.attacking_team,
+      players: attackingPlayers,
+    };
+    updatePayload.defending_team = {
+      ...existing.defending_team,
+      players: defendingPlayers,
+    };
+  }
+
+  if (input.ballPosition) {
+    const clampedBall = clampPitchCoordinate(input.ballPosition.x, input.ballPosition.y);
+    updatePayload.ball_position = {
+      x: clampedBall.x,
+      y: clampedBall.y,
+      z: input.ballPosition.z ?? existing.ball_position.z ?? 0,
+      zone: input.ballPosition.zone?.trim() || get18Zone(clampedBall.x, clampedBall.y).name,
+    };
+  }
+
+  if (Object.keys(updatePayload).length === 0) {
+    throw new Error('No matching player updates or ball coordinates were provided.');
+  }
+
+  const updated = await ScenarioService.updateScenario(targetId, updatePayload, userId);
+
+  return {
+    ok: true,
+    boardMutated: true,
+    activeScenarioId: updated.id,
+    updatedPlayersCount,
+    ballPosition: updated.ball_position,
+    scenario: updated,
+  };
+}
+
+/**
+ * Pure helper running deterministic 105x68m geometry analysis on `targetScenarioId`
+ * after verifying ownership (`userId`).
+ */
+export async function executeRunGeometryAnalysis(
+  input: z.infer<typeof runGeometryAnalysisSchema>,
+  userId: string,
+  activeScenarioId: string | null
+) {
+  const targetId = input.scenarioId || activeScenarioId;
+  if (!targetId) {
+    throw new Error(
+      'No active scenario ID is available. Create or select a scenario before running geometry analysis.'
+    );
+  }
+
+  const scenario = await ScenarioService.getScenarioById(targetId, userId);
+  const inspection = ScenarioTool.execute(scenario as unknown as Record<string, unknown>);
+  const geometry = TacticalEngine.analyzeScenario(
+    scenario as unknown as Record<string, unknown>
+  );
+
+  return {
+    ok: true,
+    activeScenarioId: scenario.id,
+    scenarioTitle: scenario.title,
+    inspectionSummary: inspection.summary,
+    ballZone: inspection.ball_position.zone,
+    geometry,
+  };
+}
+
+/**
+ * Creates the four Zod-validated LangChain tools bound strictly to the authenticated `userId`
+ * and current `activeScenarioId` context.
+ */
+export function createTacticalAgentTools(context: AgentToolContext) {
+  const searchTacticalRagTool = tool(
+    async (input) => {
+      try {
+        const matches = await KnowledgeService.semanticSearchChunks(db, input.query, {
+          topic: input.topic,
+          topK: input.topK ?? 4,
+          minSimilarity: 0.2,
+        });
+
+        return JSON.stringify({
+          ok: true,
+          resultsCount: matches.length,
+          results: matches.map((m) => ({
+            title: m.documentTitle,
+            topic: m.topic,
+            author: m.author ?? 'TacticalLens Library',
+            publication: m.publication ?? null,
+            similarity: Number(m.score.toFixed(3)),
+            excerpt: m.chunk.content,
+          })),
+        });
+      } catch (err) {
+        logger.warn(`search_tactical_rag failed: ${(err as Error).message}`);
+        return JSON.stringify({
+          ok: false,
+          resultsCount: 0,
+          results: [],
+          error: 'Knowledge base query unavailable; answer using established tactical theory.',
+        });
+      }
+    },
+    {
+      name: 'search_tactical_rag',
+      description:
+        'Searches PostgreSQL pgvector (Xenova/bge-small-en-v1.5 384-dim embeddings) for football coaching principles, pressing traps, cover shadows, formations, and low-block theory.',
+      schema: searchRagSchema,
+    }
+  );
+
+  const createScenarioTool = tool(
+    async (input) => {
+      try {
+        const result = await executeCreateScenario(input, context.userId);
+        return JSON.stringify({
+          ok: result.ok,
+          boardMutated: result.boardMutated,
+          activeScenarioId: result.activeScenarioId,
+          title: result.scenario.title,
+          match_phase: result.scenario.match_phase,
+          attacking_formation: result.scenario.attacking_team.formation,
+          defending_formation: result.scenario.defending_team.formation,
+          ball_position: result.scenario.ball_position,
+        });
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          boardMutated: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'create_scenario',
+      description:
+        'Creates and saves a new 105x68m football tactical scenario for the authenticated user using preset formations (4-3-3, 4-2-3-1, 4-4-2, 3-2-4-1, 3-5-2, 5-3-2, 5-4-1, 4-1-4-1, 3-4-3, or Custom) and clamped pitch coordinates [1..104] x [1..67].',
+      schema: createScenarioToolSchema,
+    }
+  );
+
+  const updatePlayersAndBallTool = tool(
+    async (input) => {
+      try {
+        const result = await executeUpdatePlayersAndBall(
+          input,
+          context.userId,
+          context.getActiveScenarioId()
+        );
+        return JSON.stringify({
+          ok: result.ok,
+          boardMutated: result.boardMutated,
+          activeScenarioId: result.activeScenarioId,
+          updatedPlayersCount: result.updatedPlayersCount,
+          ballPosition: result.ballPosition,
+        });
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          boardMutated: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'update_players_and_ball',
+      description:
+        'Updates specific players (matched by jersey number, role, or name) and/or repositions the ball on the active scenario, clamping all coordinates within [1..104] x [1..67].',
+      schema: updatePlayersAndBallSchema,
+    }
+  );
+
+  const runGeometryAnalysisTool = tool(
+    async (input) => {
+      try {
+        const result = await executeRunGeometryAnalysis(
+          input,
+          context.userId,
+          context.getActiveScenarioId()
+        );
+        return JSON.stringify(result);
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'run_geometry_analysis',
+      description:
+        'Runs the deterministic 105x68m TacticalEngine spatial geometry pipeline on the active scenario to calculate verified ball-carrier distance, pressing vectors, cover shadows, passing lanes, compactness, and Zone 14 density.',
+      schema: runGeometryAnalysisSchema,
+    }
+  );
+
+  return [
+    searchTacticalRagTool,
+    createScenarioTool,
+    updatePlayersAndBallTool,
+    runGeometryAnalysisTool,
+  ];
+}

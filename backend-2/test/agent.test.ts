@@ -1,0 +1,364 @@
+import { AIMessage } from '@langchain/core/messages';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Server } from 'http';
+import { eq, inArray } from 'drizzle-orm';
+import {
+  type AgentModelLike,
+  evaluateFootballDomain,
+  runTacticalAgentTurn,
+} from '../src/agent/graph.js';
+import {
+  executeCreateScenario,
+  executeRunGeometryAnalysis,
+  executeUpdatePlayersAndBall,
+} from '../src/agent/tools.js';
+import { createApp } from '../src/app.js';
+import { clampPitchCoordinate } from '../src/data/formations.js';
+import { db, scenarios, users } from '../src/db/index.js';
+import { aiComputeLimiter, authRateLimiter, globalApiLimiter } from '../src/middleware/rateLimiters.js';
+import { generateAccessToken, hashPassword } from '../src/utils/auth.js';
+import { ForbiddenError } from '../src/utils/errors.js';
+
+describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => {
+  let server: Server;
+  let baseUrl: string;
+  let csrfToken = '';
+
+  const stamp = Date.now();
+  let userAId = '';
+  let userAToken = '';
+  let userBId = '';
+  const createdScenarioIds: string[] = [];
+
+  beforeAll(async () => {
+    const passwordHash = await hashPassword('AgentSuite@2026!');
+
+    const [userA] = await db
+      .insert(users)
+      .values({
+        email: `agent_owner_a_${stamp}@tacticallens.io`,
+        password_hash: passwordHash,
+        name: 'Agent Owner A',
+        role: 'user',
+      })
+      .returning();
+    userAId = userA.id;
+    userAToken = generateAccessToken({
+      userId: userA.id,
+      email: userA.email,
+      role: userA.role,
+    });
+
+    const [userB] = await db
+      .insert(users)
+      .values({
+        email: `agent_other_b_${stamp}@tacticallens.io`,
+        password_hash: passwordHash,
+        name: 'Agent Other B',
+        role: 'user',
+      })
+      .returning();
+    userBId = userB.id;
+
+    const app = createApp();
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        if (addr && typeof addr === 'object') {
+          baseUrl = `http://127.0.0.1:${addr.port}`;
+        }
+        resolve();
+      });
+    });
+
+    authRateLimiter.resetKey('127.0.0.1');
+    globalApiLimiter.resetKey('127.0.0.1');
+    aiComputeLimiter.resetKey('127.0.0.1');
+
+    const csrfRes = await fetch(`${baseUrl}/api/v1/auth/csrf-token`);
+    const csrfData = (await csrfRes.json()) as { csrfToken: string };
+    csrfToken = csrfData.csrfToken;
+  });
+
+  afterAll(async () => {
+    if (createdScenarioIds.length > 0) {
+      await db.delete(scenarios).where(inArray(scenarios.id, createdScenarioIds));
+    }
+    const userIds = [userAId, userBId].filter(Boolean);
+    if (userIds.length > 0) {
+      await db.delete(users).where(inArray(users.id, userIds));
+    }
+
+    authRateLimiter.resetKey('127.0.0.1');
+    globalApiLimiter.resetKey('127.0.0.1');
+    aiComputeLimiter.resetKey('127.0.0.1');
+
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('rejects off-topic non-football queries cleanly at guardrail_node with zero tool invocations', async () => {
+    expect(evaluateFootballDomain('Explain cricket leg-spin bowling and IPL field placements')).toBe(false);
+    expect(evaluateFootballDomain('Write a Python binary search algorithm')).toBe(false);
+    expect(evaluateFootballDomain('Set up a 4-3-3 high press against 4-2-3-1')).toBe(true);
+
+    const mockInvoke = vi.fn(async () => new AIMessage('Should never be called'));
+    const mockModel: AgentModelLike = {
+      bindTools: () => ({ invoke: mockInvoke }),
+      invoke: mockInvoke,
+    };
+
+    const result = await runTacticalAgentTurn(
+      {
+        message: 'How do I bowl a googly in cricket?',
+        userId: userAId,
+        activeScenarioId: null,
+      },
+      { model: mockModel }
+    );
+
+    expect(result.domainAllowed).toBe(false);
+    expect(result.boardMutated).toBe(false);
+    expect(result.toolsUsed).toEqual([]);
+    expect(result.reply.toLowerCase()).toContain('football');
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it('clamps player and ball coordinates strictly within [1..104] x [1..67] on create and update', async () => {
+    expect(clampPitchCoordinate(-25, 999)).toEqual({ x: 1, y: 67 });
+    expect(clampPitchCoordinate(150, -5)).toEqual({ x: 104, y: 1 });
+
+    const created = await executeCreateScenario(
+      {
+        title: 'Clamping & Preset Test 4-3-3 vs 4-2-3-1',
+        match_phase: 'high_press',
+        tactical_situation: 'Pressing high build-up near the box',
+        attacking_team: {
+          name: 'Attacking Test FC',
+          formation: '4-3-3',
+          playerOverrides: [
+            {
+              matchRole: 'CF',
+              name: 'OutOfBounds Striker',
+              x: 200,
+              y: -30,
+            },
+          ],
+        },
+        defending_team: {
+          name: 'Defending Test FC',
+          formation: '4-2-3-1',
+        },
+        ball_position: {
+          x: -50,
+          y: 120,
+        },
+      },
+      userAId
+    );
+
+    createdScenarioIds.push(created.activeScenarioId);
+
+    const cfPlayer = created.scenario.attacking_team.players.find((p) => p.role === 'CF');
+    expect(cfPlayer).toBeDefined();
+    expect(cfPlayer?.name).toBe('OutOfBounds Striker');
+    expect(cfPlayer?.position.x).toBe(104);
+    expect(cfPlayer?.position.y).toBe(1);
+    expect(created.scenario.ball_position.x).toBe(1);
+    expect(created.scenario.ball_position.y).toBe(67);
+
+    const updated = await executeUpdatePlayersAndBall(
+      {
+        playerUpdates: [
+          {
+            team: 'attacking',
+            selector: { number: 9 },
+            changes: { x: -10, y: 80 },
+          },
+        ],
+        ballPosition: { x: 120, y: -4 },
+      },
+      userAId,
+      created.activeScenarioId
+    );
+
+    const updatedNine = updated.scenario.attacking_team.players.find((p) => p.number === 9);
+    expect(updatedNine?.position).toEqual({ x: 1, y: 67 });
+    expect(updated.ballPosition.x).toBe(104);
+    expect(updated.ballPosition.y).toBe(1);
+  });
+
+  it('enforces strict user ownership (userId) on update_players_and_ball and geometry analysis', async () => {
+    const owned = await executeCreateScenario(
+      {
+        title: 'User A Ownership Guard Test',
+        match_phase: 'low_block',
+        tactical_situation: '5-4-1 central block screening',
+        attacking_team: { name: 'User A Attack', formation: '3-2-4-1' },
+        defending_team: { name: 'User A Block', formation: '5-4-1' },
+      },
+      userAId
+    );
+    createdScenarioIds.push(owned.activeScenarioId);
+
+    await expect(
+      executeUpdatePlayersAndBall(
+        {
+          scenarioId: owned.activeScenarioId,
+          ballPosition: { x: 50, y: 34 },
+        },
+        userBId,
+        owned.activeScenarioId
+      )
+    ).rejects.toThrow(ForbiddenError);
+
+    await expect(
+      executeRunGeometryAnalysis(
+        { scenarioId: owned.activeScenarioId },
+        userBId,
+        owned.activeScenarioId
+      )
+    ).rejects.toThrow(ForbiddenError);
+
+    // Confirm User A scenario remains untouched
+    const [row] = await db
+      .select()
+      .from(scenarios)
+      .where(eq(scenarios.id, owned.activeScenarioId))
+      .limit(1);
+    expect((row.ball_position as { x: number; y: number }).x).toBe(52.5);
+  });
+
+  it('routes valid football prompts through router_agent -> tools -> router_agent and mutates board cleanly', async () => {
+    let callStep = 0;
+    const mockInvoke = vi.fn(async () => {
+      callStep++;
+      if (callStep === 1) {
+        return new AIMessage({
+          content: '',
+          tool_calls: [
+            {
+              id: 'call_create_1',
+              name: 'create_scenario',
+              args: {
+                title: 'LangGraph Agent 4-3-3 Press Setup',
+                match_phase: 'high_press',
+                tactical_situation: 'Goal kick high press trap',
+                attacking_team: { name: 'Build-up XI', formation: '4-2-3-1' },
+                defending_team: { name: 'Pressing XI', formation: '4-3-3' },
+                ball_position: { x: 18, y: 45 },
+              },
+            },
+          ],
+        });
+      }
+      if (callStep === 2) {
+        return new AIMessage({
+          content: '',
+          tool_calls: [
+            {
+              id: 'call_geom_1',
+              name: 'run_geometry_analysis',
+              args: {},
+            },
+          ],
+        });
+      }
+      return new AIMessage(
+        'Created your 4-3-3 pressing setup against 4-2-3-1 and ran deterministic geometry verification.'
+      );
+    });
+
+    const mockModel: AgentModelLike = {
+      bindTools: () => ({ invoke: mockInvoke }),
+      invoke: mockInvoke,
+    };
+
+    const result = await runTacticalAgentTurn(
+      {
+        message: 'Create a 4-3-3 high press against a 4-2-3-1 build-up and analyze the spacing.',
+        userId: userAId,
+        activeScenarioId: null,
+      },
+      { model: mockModel }
+    );
+
+    if (result.activeScenarioId) {
+      createdScenarioIds.push(result.activeScenarioId);
+    }
+
+    expect(result.domainAllowed).toBe(true);
+    expect(result.boardMutated).toBe(true);
+    expect(result.activeScenarioId).toBeTruthy();
+    expect(result.toolsUsed).toEqual(['create_scenario', 'run_geometry_analysis']);
+    expect(result.reply).toContain('4-3-3');
+    expect(mockInvoke).toHaveBeenCalledTimes(3);
+  });
+
+  it('enforces auth, CSRF, .strict() validation, and off-topic gating on POST /api/v1/agent/chat', async () => {
+    // 1. Missing CSRF fails with 403
+    const noCsrfRes = await fetch(`${baseUrl}/api/v1/agent/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userAToken}`,
+      },
+      body: JSON.stringify({ message: 'Explain 4-3-3 pressing' }),
+    });
+    expect(noCsrfRes.status).toBe(403);
+
+    // 2. Missing auth fails with 401
+    const noAuthRes = await fetch(`${baseUrl}/api/v1/agent/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ message: 'Explain 4-3-3 pressing' }),
+    });
+    expect(noAuthRes.status).toBe(401);
+
+    // 3. Unexpected property fails .strict() Zod validation with 422
+    const strictFailRes = await fetch(`${baseUrl}/api/v1/agent/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userAToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        message: 'Explain 4-3-3 pressing',
+        userId: userBId,
+      }),
+    });
+    expect(strictFailRes.status).toBe(422);
+
+    // 4. Off-topic query succeeds cleanly at guardrail without hitting Groq
+    const offTopicRes = await fetch(`${baseUrl}/api/v1/agent/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userAToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        message: 'What is a googly in cricket?',
+      }),
+    });
+    expect(offTopicRes.status).toBe(200);
+    const data = (await offTopicRes.json()) as {
+      domainAllowed: boolean;
+      boardMutated: boolean;
+      toolsUsed: string[];
+      activeScenarioId: string | null;
+      reply: string;
+    };
+    expect(data.domainAllowed).toBe(false);
+    expect(data.boardMutated).toBe(false);
+    expect(data.toolsUsed).toEqual([]);
+    expect(data.activeScenarioId).toBeNull();
+    expect(data.reply.toLowerCase()).toContain('football');
+  });
+});
