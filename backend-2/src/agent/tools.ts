@@ -11,6 +11,7 @@ import { ScenarioTool } from '../engine/scenarioTool.js';
 import { TacticalEngine } from '../engine/tacticalEngine.js';
 import type { Player, ScenarioResponse, ScenarioUpdateInput } from '../schemas/scenario.js';
 import { KnowledgeService } from '../services/knowledgeService.js';
+import { PresetService, type PresetRecordDto } from '../services/presetService.js';
 import { ScenarioService } from '../services/scenarioService.js';
 import { logger } from '../utils/logger.js';
 
@@ -112,6 +113,42 @@ export const searchRagSchema = z.object({
 
 export const runGeometryAnalysisSchema = z.object({
   scenarioId: z.string().uuid().optional(),
+});
+
+export const createPresetToolSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  formation: z.enum(SUPPORTED_FORMATIONS).default('4-3-3'),
+  description: z.string().max(1000).optional(),
+  side: z.enum(['attacking', 'defending']).default('attacking'),
+  players: z.array(customPlayerSchema).min(1).max(11).optional(),
+  ball_position: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      z: z.number().min(0).max(30).optional(),
+      zone: z.string().max(100).optional(),
+    })
+    .optional(),
+});
+
+export const updatePresetToolSchema = z.object({
+  presetId: z.string().uuid(),
+  name: z.string().trim().min(2).max(120).optional(),
+  formation: z.enum(SUPPORTED_FORMATIONS).optional(),
+  description: z.string().max(1000).optional(),
+  players: z.array(customPlayerSchema).min(1).max(11).optional(),
+  ball_position: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      z: z.number().min(0).max(30).optional(),
+      zone: z.string().max(100).optional(),
+    })
+    .optional(),
+});
+
+export const deletePresetToolSchema = z.object({
+  presetId: z.string().uuid(),
 });
 
 function applyTeamOverrides(
@@ -370,6 +407,85 @@ export async function executeRunGeometryAnalysis(
 }
 
 /**
+ * Pure helper creating a user-owned tactical preset with coordinates clamped to [1..104] x [1..67].
+ */
+export async function executeCreatePreset(
+  input: z.infer<typeof createPresetToolSchema>,
+  userId: string
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  preset: PresetRecordDto;
+}> {
+  const created = await PresetService.createPreset(
+    {
+      name: input.name,
+      formation: input.formation,
+      description: input.description ?? null,
+      side: input.side,
+      players: input.players,
+      ball_position: input.ball_position,
+    },
+    userId
+  );
+
+  return {
+    ok: true,
+    boardMutated: true,
+    preset: created,
+  };
+}
+
+/**
+ * Pure helper updating/renaming a user-owned tactical preset after verifying `userId` ownership.
+ */
+export async function executeUpdatePreset(
+  input: z.infer<typeof updatePresetToolSchema>,
+  userId: string
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  preset: PresetRecordDto;
+}> {
+  const updated = await PresetService.updatePreset(
+    input.presetId,
+    {
+      name: input.name,
+      formation: input.formation,
+      description: input.description,
+      players: input.players,
+      ball_position: input.ball_position,
+    },
+    userId
+  );
+
+  return {
+    ok: true,
+    boardMutated: true,
+    preset: updated,
+  };
+}
+
+/**
+ * Executes a preset deletion ONLY after HITL interrupt confirmation has approved it.
+ */
+export async function executeDeletePresetAfterConfirmation(
+  presetId: string,
+  userId: string
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  deletedPresetId: string;
+}> {
+  await PresetService.deletePreset(presetId, userId);
+  return {
+    ok: true,
+    boardMutated: true,
+    deletedPresetId: presetId,
+  };
+}
+
+/**
  * Creates the four Zod-validated LangChain tools bound strictly to the authenticated `userId`
  * and current `activeScenarioId` context.
  */
@@ -498,10 +614,85 @@ export function createTacticalAgentTools(context: AgentToolContext) {
     }
   );
 
+  const createPresetTool = tool(
+    async (input) => {
+      try {
+        const result = await executeCreatePreset(input, context.userId);
+        return JSON.stringify({
+          ok: result.ok,
+          boardMutated: result.boardMutated,
+          presetId: result.preset.id,
+          name: result.preset.name,
+          formation: result.preset.formation,
+        });
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          boardMutated: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'create_preset',
+      description:
+        'Saves a reusable tactical preset (name, formation, clamped 105x68m player coordinates, jersey numbers, and ball position) owned exclusively by the current user.',
+      schema: createPresetToolSchema,
+    }
+  );
+
+  const updatePresetTool = tool(
+    async (input) => {
+      try {
+        const result = await executeUpdatePreset(input, context.userId);
+        return JSON.stringify({
+          ok: result.ok,
+          boardMutated: result.boardMutated,
+          presetId: result.preset.id,
+          name: result.preset.name,
+          formation: result.preset.formation,
+        });
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          boardMutated: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'update_preset',
+      description:
+        'Renames or updates an existing user-owned tactical preset after verifying ownership.',
+      schema: updatePresetToolSchema,
+    }
+  );
+
+  const deletePresetTool = tool(
+    async () => {
+      // Deletion is strictly routed through confirm_destructive_node (HITL interrupt)
+      // and must never execute directly from ToolNode.
+      return JSON.stringify({
+        ok: false,
+        boardMutated: false,
+        error: 'Human-in-the-loop confirmation is required before deleting a tactical preset.',
+      });
+    },
+    {
+      name: 'delete_preset',
+      description:
+        'Requests deletion of a user-owned tactical preset by UUID. Always pauses for explicit human confirmation before deleting.',
+      schema: deletePresetToolSchema,
+    }
+  );
+
   return [
     searchTacticalRagTool,
     createScenarioTool,
     updatePlayersAndBallTool,
     runGeometryAnalysisTool,
+    createPresetTool,
+    updatePresetTool,
+    deletePresetTool,
   ];
 }

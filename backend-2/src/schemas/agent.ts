@@ -8,8 +8,26 @@ export const agentChatRequestSchema = z
   })
   .strict();
 
+export const agentResumeRequestSchema = z
+  .object({
+    threadId: z.string().trim().min(1, 'threadId is required').max(120),
+    confirmed: z.boolean(),
+  })
+  .strict();
+
+export const pendingConfirmationSchema = z
+  .object({
+    action: z.enum(['delete_preset']),
+    presetId: z.string(),
+    presetName: z.string(),
+  })
+  .strict();
+
 export const agentChatResponseSchema = z
   .object({
+    status: z.enum(['completed', 'needs_confirmation']),
+    threadId: z.string(),
+    confirmationPayload: pendingConfirmationSchema.optional(),
     reply: z.string(),
     activeScenarioId: z.string().uuid().nullable(),
     boardMutated: z.boolean(),
@@ -19,4 +37,5 @@ export const agentChatResponseSchema = z
   .strict();
 
 export type AgentChatRequestInput = z.infer<typeof agentChatRequestSchema>;
+export type AgentResumeRequestInput = z.infer<typeof agentResumeRequestSchema>;
 export type AgentChatResponse = z.infer<typeof agentChatResponseSchema>;

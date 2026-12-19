@@ -1,6 +1,12 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { Annotation, messagesStateReducer } from '@langchain/langgraph';
 
+export interface PendingConfirmation {
+  action: 'delete_preset';
+  presetId: string;
+  presetName: string;
+}
+
 /**
  * Strictly typed LangGraph state contract for TacticalLens agent execution.
  * `userId` is populated exclusively from authenticated server identity (`req.user.userId`)
@@ -24,15 +30,19 @@ export const TacticalAgentState = Annotation.Root({
     default: () => true,
   }),
   boardMutated: Annotation<boolean>({
-    reducer: (prev, next) => prev || next,
+    reducer: (prev, next) => (next === false ? false : prev || next),
     default: () => false,
   }),
   lastToolResult: Annotation<Record<string, unknown> | null>({
     reducer: (_prev, next) => next,
     default: () => null,
   }),
+  pendingConfirmation: Annotation<PendingConfirmation | null>({
+    reducer: (_prev, next) => next,
+    default: () => null,
+  }),
   toolsUsed: Annotation<string[]>({
-    reducer: (prev, next) => Array.from(new Set([...prev, ...next])),
+    reducer: (prev, next) => (next.length === 0 ? [] : Array.from(new Set([...prev, ...next]))),
     default: () => [],
   }),
 });

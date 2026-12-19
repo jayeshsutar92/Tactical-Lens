@@ -5,17 +5,21 @@ import { eq, inArray } from 'drizzle-orm';
 import {
   type AgentModelLike,
   evaluateFootballDomain,
+  resumeTacticalAgentTurn,
   runTacticalAgentTurn,
 } from '../src/agent/graph.js';
 import {
+  executeCreatePreset,
   executeCreateScenario,
   executeRunGeometryAnalysis,
   executeUpdatePlayersAndBall,
+  executeUpdatePreset,
 } from '../src/agent/tools.js';
 import { createApp } from '../src/app.js';
 import { clampPitchCoordinate } from '../src/data/formations.js';
-import { db, scenarios, users } from '../src/db/index.js';
+import { db, scenarios, tacticalPresets, users } from '../src/db/index.js';
 import { aiComputeLimiter, authRateLimiter, globalApiLimiter } from '../src/middleware/rateLimiters.js';
+import { PresetService } from '../src/services/presetService.js';
 import { generateAccessToken, hashPassword } from '../src/utils/auth.js';
 import { ForbiddenError } from '../src/utils/errors.js';
 
@@ -28,7 +32,9 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
   let userAId = '';
   let userAToken = '';
   let userBId = '';
+  let userBToken = '';
   const createdScenarioIds: string[] = [];
+  const createdPresetIds: string[] = [];
 
   beforeAll(async () => {
     const passwordHash = await hashPassword('AgentSuite@2026!');
@@ -59,6 +65,11 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
       })
       .returning();
     userBId = userB.id;
+    userBToken = generateAccessToken({
+      userId: userB.id,
+      email: userB.email,
+      role: userB.role,
+    });
 
     const app = createApp();
     await new Promise<void>((resolve) => {
@@ -81,6 +92,9 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
   });
 
   afterAll(async () => {
+    if (createdPresetIds.length > 0) {
+      await db.delete(tacticalPresets).where(inArray(tacticalPresets.id, createdPresetIds));
+    }
     if (createdScenarioIds.length > 0) {
       await db.delete(scenarios).where(inArray(scenarios.id, createdScenarioIds));
     }
@@ -360,5 +374,185 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     expect(data.toolsUsed).toEqual([]);
     expect(data.activeScenarioId).toBeNull();
     expect(data.reply.toLowerCase()).toContain('football');
+  });
+
+  it('enforces userId ownership and coordinate clamping on create_preset and update_preset', async () => {
+    const created = await executeCreatePreset(
+      {
+        name: 'Klopp 4-3-3 Press Trap',
+        formation: '4-3-3',
+        side: 'attacking',
+        ball_position: { x: 140, y: -15 },
+      },
+      userAId
+    );
+    createdPresetIds.push(created.preset.id);
+
+    expect(created.preset.user_id).toBe(userAId);
+    expect(created.preset.ball_position.x).toBe(104);
+    expect(created.preset.ball_position.y).toBe(1);
+
+    const renamed = await executeUpdatePreset(
+      {
+        presetId: created.preset.id,
+        name: 'Liverpool 4-3-3 Touchline Trap',
+      },
+      userAId
+    );
+    expect(renamed.preset.name).toBe('Liverpool 4-3-3 Touchline Trap');
+
+    await expect(
+      executeUpdatePreset(
+        {
+          presetId: created.preset.id,
+          name: 'Hijacked Preset',
+        },
+        userBId
+      )
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('pauses delete_preset via HITL interrupt(), supports cancel ({confirmed:false}), and deletes on {confirmed:true}', async () => {
+    const presetA = await PresetService.createPreset(
+      {
+        name: 'Simeone 5-4-1 Bunker',
+        formation: '5-4-1',
+        side: 'defending',
+      },
+      userAId
+    );
+    createdPresetIds.push(presetA.id);
+
+    const deletePromptModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async () =>
+          new AIMessage({
+            content: '',
+            tool_calls: [
+              {
+                id: 'call_delete_preset_1',
+                name: 'delete_preset',
+                args: { presetId: presetA.id },
+              },
+            ],
+          }),
+      }),
+      invoke: async () => new AIMessage('Unexpected direct invocation'),
+    };
+
+    // 1. Trigger delete_preset -> pauses at confirm_destructive_node via interrupt()
+    const cancelThreadId = `hitl-cancel-${Date.now()}`;
+    const pausedTurn = await runTacticalAgentTurn(
+      {
+        message: `Delete my preset ${presetA.id}`,
+        userId: userAId,
+        threadId: cancelThreadId,
+      },
+      { model: deletePromptModel }
+    );
+
+    expect(pausedTurn.status).toBe('needs_confirmation');
+    expect(pausedTurn.threadId).toBe(cancelThreadId);
+    expect(pausedTurn.confirmationPayload).toEqual({
+      action: 'delete_preset',
+      presetId: presetA.id,
+      presetName: 'Simeone 5-4-1 Bunker',
+    });
+
+    // Preset MUST still exist in PostgreSQL while paused
+    const stillExistsWhilePaused = await PresetService.getPresetById(presetA.id, userAId);
+    expect(stillExistsWhilePaused.id).toBe(presetA.id);
+
+    // 2. Cross-user resume attempt via HTTP /api/v1/agent/chat/resume fails with 403 Forbidden
+    const crossUserResumeRes = await fetch(`${baseUrl}/api/v1/agent/chat/resume`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userBToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        threadId: cancelThreadId,
+        confirmed: true,
+      }),
+    });
+    expect(crossUserResumeRes.status).toBe(403);
+
+    // 3. Resume with confirmed: false via HTTP /api/v1/agent/chat/resume cancels safely
+    const cancelResumeRes = await fetch(`${baseUrl}/api/v1/agent/chat/resume`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userAToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        threadId: cancelThreadId,
+        confirmed: false,
+      }),
+    });
+    expect(cancelResumeRes.status).toBe(200);
+    const cancelData = (await cancelResumeRes.json()) as {
+      status: string;
+      boardMutated: boolean;
+      toolsUsed: string[];
+      reply: string;
+    };
+    expect(cancelData.status).toBe('completed');
+    expect(cancelData.boardMutated).toBe(false);
+    expect(cancelData.toolsUsed).not.toContain('delete_preset');
+    expect(cancelData.reply.toLowerCase()).toContain('cancelled');
+
+    // Preset MUST still exist after cancellation
+    const keptPreset = await PresetService.getPresetById(presetA.id, userAId);
+    expect(keptPreset.name).toBe('Simeone 5-4-1 Bunker');
+
+    // 4. Pause again and resume with confirmed: true -> deletes only User A's preset
+    const confirmThreadId = `hitl-confirm-${Date.now()}`;
+    const secondPause = await runTacticalAgentTurn(
+      {
+        message: `Delete my preset ${presetA.id}`,
+        userId: userAId,
+        threadId: confirmThreadId,
+      },
+      { model: deletePromptModel }
+    );
+    expect(secondPause.status).toBe('needs_confirmation');
+
+    const confirmedTurn = await resumeTacticalAgentTurn({
+      threadId: confirmThreadId,
+      confirmed: true,
+      userId: userAId,
+    });
+    expect(confirmedTurn.status).toBe('completed');
+    expect(confirmedTurn.boardMutated).toBe(true);
+    expect(confirmedTurn.toolsUsed).toContain('delete_preset');
+    expect(confirmedTurn.reply).toContain('Simeone 5-4-1 Bunker');
+
+    const [deletedCheck] = await db
+      .select()
+      .from(tacticalPresets)
+      .where(eq(tacticalPresets.id, presetA.id))
+      .limit(1);
+    expect(deletedCheck).toBeUndefined();
+
+    // 5. Strict Zod schema check on /api/v1/agent/chat/resume rejects unknown keys
+    const invalidResumeRes = await fetch(`${baseUrl}/api/v1/agent/chat/resume`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userAToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        threadId: confirmThreadId,
+        confirmed: true,
+        userId: userBId,
+      }),
+    });
+    expect(invalidResumeRes.status).toBe(422);
   });
 });

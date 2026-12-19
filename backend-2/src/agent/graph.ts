@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   AIMessage,
   BaseMessage,
@@ -7,13 +8,26 @@ import {
 } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { ChatGroq } from '@langchain/groq';
-import { END, START, StateGraph } from '@langchain/langgraph';
+import { Command, END, MemorySaver, START, StateGraph, interrupt } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { config } from '../config/env.js';
-import { AIProviderError, ConfigurationError } from '../utils/errors.js';
+import { PresetService } from '../services/presetService.js';
+import {
+  AIProviderError,
+  ConfigurationError,
+  EntityNotFoundError,
+  ForbiddenError,
+} from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
-import { TacticalAgentState, type TacticalAgentStateType } from './state.js';
-import { createTacticalAgentTools } from './tools.js';
+import {
+  type PendingConfirmation,
+  TacticalAgentState,
+  type TacticalAgentStateType,
+} from './state.js';
+import {
+  createTacticalAgentTools,
+  executeDeletePresetAfterConfirmation,
+} from './tools.js';
 
 const OFF_TOPIC_REPLY =
   'I am the TacticalLens football tactics assistant and can only help with football tactics, formations, player positioning, coaching principles, and TacticalLens scenarios. Ask me to build or adjust a tactical board, run spatial geometry analysis, or explain a football concept.';
@@ -22,10 +36,13 @@ const EXPLICIT_OFF_TOPIC_PATTERN =
   /\b(cricket|ipl|bcci|wicket|batsman|bowler|leg[-\s]?spin|googly|basketball|nba|three[-\s]?pointer|slam\s+dunk|pick[-\s]?and[-\s]?roll|baseball|mlb|home\s+run|nfl|quarterback|touchdown|tennis|wimbledon|badminton|hockey|rugby|formula\s+1|f1\s+race|golf|chess|python|javascript|typescript|react\s+(hook|component)|html|css|sql\s+query|sorting\s+algorithm|binary\s+search|politics|election|president|prime\s+minister|stock\s+market|bitcoin|crypto|ethereum|recipe|cooking)\b/i;
 
 const FOOTBALL_DOMAIN_PATTERN =
-  /\b(football|soccer|tactic|tactics|tactical|formation|lineup|xi|press|pressing|gegenpress|counter[-\s]?press|low[-\s]?block|mid[-\s]?block|high[-\s]?press|build[-\s]?up|buildup|transition|zone\s*14|half[-\s]?space|cover\s+shadow|passing\s+lane|compactness|haramball|offside|pitch|ball|goal|goalkeeper|keeper|defender|center[-\s]?back|centre[-\s]?back|fullback|wingback|midfielder|pivot|winger|striker|forward|gk|cb|lcb|rcb|lb|rb|lwb|rwb|dm|cdm|cm|cam|am|lw|rw|st|cf|lm|rm|scenario|tacticallens|geometry|guardiola|klopp|simeone|mourinho|arteta|bielsa|sacchi|ancelotti|coach|coaching|manager|match|rest\s+defense|third[-\s]?man|overload|switch\s+of\s+play|corner\s+kick|free\s+kick|penalty|set\s+piece|jersey|squad)\b|\b\d-\d-\d(?:-\d)?\b/i;
+  /\b(football|soccer|tactic|tactics|tactical|formation|preset|presets|lineup|xi|press|pressing|gegenpress|counter[-\s]?press|low[-\s]?block|mid[-\s]?block|high[-\s]?press|build[-\s]?up|buildup|transition|zone\s*14|half[-\s]?space|cover\s+shadow|passing\s+lane|compactness|haramball|offside|pitch|ball|goal|goalkeeper|keeper|defender|center[-\s]?back|centre[-\s]?back|fullback|wingback|midfielder|pivot|winger|striker|forward|gk|cb|lcb|rcb|lb|rb|lwb|rwb|dm|cdm|cm|cam|am|lw|rw|st|cf|lm|rm|scenario|tacticallens|geometry|guardiola|klopp|simeone|mourinho|arteta|bielsa|sacchi|ancelotti|coach|coaching|manager|match|rest\s+defense|third[-\s]?man|overload|switch\s+of\s+play|corner\s+kick|free\s+kick|penalty|set\s+piece|jersey|squad)\b|\b\d-\d-\d(?:-\d)?\b/i;
 
 const GREETING_ONLY_PATTERN =
   /^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|help|what\s+can\s+you\s+do)\b[!?. ]*$/i;
+
+/** Shared in-memory checkpointer persisting paused HITL threads across HTTP calls. */
+const sharedCheckpointer = new MemorySaver();
 
 /**
  * Evaluates whether an incoming user prompt falls within TacticalLens's football-only domain.
@@ -49,10 +66,9 @@ export function evaluateFootballDomain(
     return true;
   }
 
-  // Short board-action follow-ups on an already loaded scenario without off-topic keywords
   if (
     hasActiveScenario &&
-    /\b(move|put|place|shift|drag|push|drop|swap|rename|number|analyze|analyse|check|run|update|where|who|why|how)\b/i.test(
+    /\b(move|put|place|shift|drag|push|drop|swap|rename|delete|remove|number|analyze|analyse|check|run|update|where|who|why|how)\b/i.test(
       trimmed
     )
   ) {
@@ -73,6 +89,7 @@ export interface TacticalGraphOptions {
   /** Optional model override used for deterministic unit testing without live Groq calls. */
   model?: AgentModelLike;
   maxToolIterations?: number;
+  checkpointer?: MemorySaver;
 }
 
 function getLatestHumanMessageText(messages: BaseMessage[]): string {
@@ -88,7 +105,7 @@ function getLatestHumanMessageText(messages: BaseMessage[]): string {
 function buildAgentSystemPrompt(activeScenarioId: string | null): string {
   return [
     'You are the TacticalLens Football Tactical Intelligence Agent.',
-    'You strictly assist with football tactics, formations, player instructions, coaching theory, and TacticalLens 105x68m pitch scenarios.',
+    'You strictly assist with football tactics, formations, player instructions, coaching theory, reusable presets, and TacticalLens 105x68m pitch scenarios.',
     '',
     `Active scenario ID: ${activeScenarioId ?? 'none (no scenario selected yet)'}`,
     'Pitch coordinate system: 105m length (x: 1..104, attacking team builds left -> right toward x=105) by 68m width (y: 1..67).',
@@ -98,6 +115,7 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
     '- Call `create_scenario` when the user asks to create/set up a new tactical board or match matchup.',
     '- Call `update_players_and_ball` when the user asks to move players, change names/numbers/roles, or move the ball on the active scenario.',
     '- Call `run_geometry_analysis` BEFORE citing any player distances, passing lanes, cover shadows, compactness dimensions, or Zone 14 density metrics for a scenario.',
+    '- Call `create_preset`, `update_preset`, or `delete_preset` to manage the user\'s saved reusable tactical presets (`delete_preset` triggers confirmation automatically; call it alone).',
     '- Never fabricate player coordinates or spatial distances. If no scenario is active when the user asks to analyze or edit the board, explain clearly or offer to create one first.',
     '- Never mention internal user IDs or raw backend configuration.',
   ].join('\n');
@@ -138,16 +156,24 @@ function parseJsonSafe(raw: unknown): Record<string, unknown> | null {
  * - Football-only domain guardrail (`guardrail_node`)
  * - Tool-bound Groq tactical router (`router_agent_node`)
  * - Conditional Zod tool execution loop (`tools_node`)
+ * - Human-in-the-loop confirmation gate (`confirm_destructive_node` via `interrupt()`)
+ * - MemorySaver checkpointer supporting pause/resume by `thread_id`
  */
 export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
   const maxToolIterations = options.maxToolIterations ?? 6;
+  const checkpointer = options.checkpointer ?? sharedCheckpointer;
 
   const guardrailNode = async (
     state: TacticalAgentStateType
   ): Promise<Partial<TacticalAgentStateType>> => {
     const latestText = getLatestHumanMessageText(state.messages);
     const allowed = evaluateFootballDomain(latestText, Boolean(state.activeScenarioId));
-    return { domainAllowed: allowed };
+    return {
+      domainAllowed: allowed,
+      boardMutated: false,
+      toolsUsed: [],
+      pendingConfirmation: null,
+    };
   };
 
   const offTopicRedirectNode = async (): Promise<Partial<TacticalAgentStateType>> => {
@@ -218,29 +244,159 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
       }
     }
 
-    return {
+    const partial: Partial<TacticalAgentStateType> = {
       messages: returnedMessages,
-      toolsUsed: executedToolNames,
-      boardMutated: mutated,
       activeScenarioId: trackedScenarioId,
       lastToolResult,
     };
+
+    if (executedToolNames.length > 0) {
+      partial.toolsUsed = executedToolNames;
+    }
+    if (mutated) {
+      partial.boardMutated = true;
+    }
+
+    return partial;
   };
 
-  const routeAfterGuardrail = (state: TacticalAgentStateType): 'router_agent' | 'off_topic_redirect' => {
+  const confirmDestructiveNode = async (
+    state: TacticalAgentStateType
+  ): Promise<Partial<TacticalAgentStateType>> => {
+    const lastMessage = state.messages[state.messages.length - 1] as AIMessage | undefined;
+    const deleteCall = lastMessage?.tool_calls?.find((c) => c.name === 'delete_preset');
+
+    if (!deleteCall) {
+      return {
+        pendingConfirmation: null,
+        messages: [new AIMessage('No destructive preset deletion was requested.')],
+      };
+    }
+
+    const presetId =
+      typeof deleteCall.args?.presetId === 'string' ? deleteCall.args.presetId.trim() : '';
+
+    if (!presetId) {
+      const errorPayload = { ok: false, error: 'Missing presetId for delete_preset confirmation.' };
+      return {
+        pendingConfirmation: null,
+        lastToolResult: errorPayload,
+        messages: [
+          new ToolMessage({
+            tool_call_id: deleteCall.id || crypto.randomUUID(),
+            name: 'delete_preset',
+            content: JSON.stringify(errorPayload),
+          }),
+          new AIMessage('Please specify a valid preset ID to delete.'),
+        ],
+      };
+    }
+
+    // Verify ownership & load preset name idempotently BEFORE interrupting
+    let preset;
+    try {
+      preset = await PresetService.getPresetById(presetId, state.userId);
+    } catch (err) {
+      const errorPayload = { ok: false, error: (err as Error).message };
+      return {
+        pendingConfirmation: null,
+        lastToolResult: errorPayload,
+        messages: [
+          new ToolMessage({
+            tool_call_id: deleteCall.id || crypto.randomUUID(),
+            name: 'delete_preset',
+            content: JSON.stringify(errorPayload),
+          }),
+          new AIMessage(`Unable to delete preset: ${(err as Error).message}`),
+        ],
+      };
+    }
+
+    const confirmationPayload: PendingConfirmation = {
+      action: 'delete_preset',
+      presetId: preset.id,
+      presetName: preset.name,
+    };
+
+    const resumeDecision = interrupt(confirmationPayload) as
+      | { confirmed?: boolean }
+      | boolean
+      | undefined;
+
+    const isConfirmed =
+      typeof resumeDecision === 'boolean' ? resumeDecision : Boolean(resumeDecision?.confirmed);
+
+    if (!isConfirmed) {
+      const cancelPayload = {
+        ok: false,
+        cancelled: true,
+        action: 'delete_preset',
+        presetId: preset.id,
+        presetName: preset.name,
+      };
+      return {
+        pendingConfirmation: null,
+        lastToolResult: cancelPayload,
+        messages: [
+          new ToolMessage({
+            tool_call_id: deleteCall.id || crypto.randomUUID(),
+            name: 'delete_preset',
+            content: JSON.stringify(cancelPayload),
+          }),
+          new AIMessage(
+            `Deletion cancelled. Your tactical preset "${preset.name}" was kept untouched.`
+          ),
+        ],
+      };
+    }
+
+    const deletion = await executeDeletePresetAfterConfirmation(preset.id, state.userId);
+    const successPayload = {
+      ok: true,
+      boardMutated: true,
+      action: 'delete_preset',
+      deletedPresetId: deletion.deletedPresetId,
+      presetName: preset.name,
+    };
+
+    return {
+      pendingConfirmation: null,
+      boardMutated: true,
+      toolsUsed: ['delete_preset'],
+      lastToolResult: successPayload,
+      messages: [
+        new ToolMessage({
+          tool_call_id: deleteCall.id || crypto.randomUUID(),
+          name: 'delete_preset',
+          content: JSON.stringify(successPayload),
+        }),
+        new AIMessage(`Deleted tactical preset "${preset.name}" (${preset.id}).`),
+      ],
+    };
+  };
+
+  const routeAfterGuardrail = (
+    state: TacticalAgentStateType
+  ): 'router_agent' | 'off_topic_redirect' => {
     return state.domainAllowed ? 'router_agent' : 'off_topic_redirect';
   };
 
-  const routeAfterRouter = (state: TacticalAgentStateType): 'tools' | typeof END => {
+  const routeAfterRouter = (
+    state: TacticalAgentStateType
+  ): 'confirm_destructive' | 'tools' | typeof END => {
     if (state.toolsUsed.length >= maxToolIterations) {
       return END;
     }
-    const lastMessage = state.messages[state.messages.length - 1];
-    const aiMsg = lastMessage as AIMessage | undefined;
-    if (aiMsg && Array.isArray(aiMsg.tool_calls) && aiMsg.tool_calls.length > 0) {
-      return 'tools';
+    const lastMessage = state.messages[state.messages.length - 1] as AIMessage | undefined;
+    const toolCalls = lastMessage?.tool_calls;
+    if (!toolCalls || toolCalls.length === 0) {
+      return END;
     }
-    return END;
+
+    if (toolCalls.some((c) => c.name === 'delete_preset')) {
+      return 'confirm_destructive';
+    }
+    return 'tools';
   };
 
   const graph = new StateGraph(TacticalAgentState)
@@ -248,6 +404,7 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     .addNode('off_topic_redirect', offTopicRedirectNode)
     .addNode('router_agent', routerAgentNode)
     .addNode('tools', toolsNode)
+    .addNode('confirm_destructive', confirmDestructiveNode)
     .addEdge(START, 'guardrail')
     .addConditionalEdges('guardrail', routeAfterGuardrail, {
       router_agent: 'router_agent',
@@ -255,12 +412,14 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     })
     .addEdge('off_topic_redirect', END)
     .addConditionalEdges('router_agent', routeAfterRouter, {
+      confirm_destructive: 'confirm_destructive',
       tools: 'tools',
       [END]: END,
     })
-    .addEdge('tools', 'router_agent');
+    .addEdge('tools', 'router_agent')
+    .addEdge('confirm_destructive', END);
 
-  return graph.compile();
+  return graph.compile({ checkpointer });
 }
 
 export interface AgentChatInput {
@@ -271,11 +430,67 @@ export interface AgentChatInput {
 }
 
 export interface AgentChatOutput {
+  status: 'completed' | 'needs_confirmation';
+  threadId: string;
+  confirmationPayload?: PendingConfirmation;
   reply: string;
   activeScenarioId: string | null;
   boardMutated: boolean;
   domainAllowed: boolean;
   toolsUsed: string[];
+}
+
+export interface ResumeAgentInput {
+  threadId: string;
+  confirmed: boolean;
+  userId: string;
+}
+
+async function formatGraphOutcome(
+  compiled: ReturnType<typeof createTacticalAgentGraph>,
+  threadId: string,
+  stateValues: TacticalAgentStateType
+): Promise<AgentChatOutput> {
+  const snapshot = await compiled.getState({ configurable: { thread_id: threadId } });
+  const interrupts = (snapshot?.tasks ?? []).flatMap(
+    (task) => (task as { interrupts?: Array<{ value?: unknown }> }).interrupts ?? []
+  );
+
+  if (interrupts.length > 0) {
+    const rawPayload = interrupts[0]?.value as PendingConfirmation | undefined;
+    const confirmationPayload: PendingConfirmation = rawPayload ?? {
+      action: 'delete_preset',
+      presetId: '',
+      presetName: 'Unknown Preset',
+    };
+
+    return {
+      status: 'needs_confirmation',
+      threadId,
+      confirmationPayload,
+      reply: `Confirm deletion of tactical preset "${confirmationPayload.presetName}" (${confirmationPayload.presetId})?`,
+      activeScenarioId: stateValues.activeScenarioId ?? null,
+      boardMutated: Boolean(stateValues.boardMutated),
+      domainAllowed: Boolean(stateValues.domainAllowed),
+      toolsUsed: Array.isArray(stateValues.toolsUsed) ? stateValues.toolsUsed : [],
+    };
+  }
+
+  const lastMessage = stateValues.messages[stateValues.messages.length - 1];
+  const reply =
+    lastMessage && typeof lastMessage.content === 'string' && lastMessage.content.trim().length > 0
+      ? lastMessage.content
+      : 'Tactical action completed.';
+
+  return {
+    status: 'completed',
+    threadId,
+    reply,
+    activeScenarioId: stateValues.activeScenarioId ?? null,
+    boardMutated: Boolean(stateValues.boardMutated),
+    domainAllowed: Boolean(stateValues.domainAllowed),
+    toolsUsed: Array.isArray(stateValues.toolsUsed) ? stateValues.toolsUsed : [],
+  };
 }
 
 /**
@@ -286,27 +501,51 @@ export async function runTacticalAgentTurn(
   options: TacticalGraphOptions = {}
 ): Promise<AgentChatOutput> {
   const compiled = createTacticalAgentGraph(options);
-  const finalState = await compiled.invoke({
-    messages: [new HumanMessage(input.message)],
-    userId: input.userId,
-    activeScenarioId: input.activeScenarioId ?? null,
-    domainAllowed: true,
-    boardMutated: false,
-    lastToolResult: null,
-    toolsUsed: [],
-  });
+  const threadId = input.threadId?.trim() || crypto.randomUUID();
+  const runConfig = { configurable: { thread_id: threadId } };
 
-  const lastMessage = finalState.messages[finalState.messages.length - 1];
-  const reply =
-    lastMessage && typeof lastMessage.content === 'string' && lastMessage.content.trim().length > 0
-      ? lastMessage.content
-      : 'Tactical action completed.';
+  const finalState = await compiled.invoke(
+    {
+      messages: [new HumanMessage(input.message)],
+      userId: input.userId,
+      activeScenarioId: input.activeScenarioId ?? null,
+      domainAllowed: true,
+      boardMutated: false,
+      lastToolResult: null,
+      pendingConfirmation: null,
+      toolsUsed: [],
+    },
+    runConfig
+  );
 
-  return {
-    reply,
-    activeScenarioId: finalState.activeScenarioId ?? null,
-    boardMutated: Boolean(finalState.boardMutated),
-    domainAllowed: Boolean(finalState.domainAllowed),
-    toolsUsed: Array.isArray(finalState.toolsUsed) ? finalState.toolsUsed : [],
-  };
+  return formatGraphOutcome(compiled, threadId, finalState);
+}
+
+/**
+ * Resumes an interrupted LangGraph HITL thread with `{ confirmed: true | false }`
+ * after enforcing that the paused checkpoint belongs to `input.userId`.
+ */
+export async function resumeTacticalAgentTurn(
+  input: ResumeAgentInput,
+  options: TacticalGraphOptions = {}
+): Promise<AgentChatOutput> {
+  const compiled = createTacticalAgentGraph(options);
+  const runConfig = { configurable: { thread_id: input.threadId } };
+  const snapshot = await compiled.getState(runConfig);
+
+  const values = snapshot?.values as Partial<TacticalAgentStateType> | undefined;
+  if (!values || !values.userId) {
+    throw new EntityNotFoundError('AgentThread', input.threadId);
+  }
+
+  if (values.userId !== input.userId) {
+    throw new ForbiddenError('You do not have permission to resume this agent thread.');
+  }
+
+  const finalState = await compiled.invoke(
+    new Command({ resume: { confirmed: input.confirmed } }),
+    runConfig
+  );
+
+  return formatGraphOutcome(compiled, input.threadId, finalState);
 }

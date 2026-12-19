@@ -274,10 +274,42 @@ export const knowledgeChunks = pgTable(
 );
 
 // ==========================================
+// 6. TACTICAL PRESETS TABLE
+// ==========================================
+export const tacticalPresets = pgTable(
+  'tactical_presets',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    user_id: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 120 }).notNull(),
+    formation: varchar('formation', { length: 30 }).notNull(),
+    description: text('description'),
+    players: jsonb('players').notNull(),
+    ball_position: jsonb('ball_position').notNull(),
+    created_at: timestamp('created_at', { withTimezone: true, mode: 'string' })
+      .notNull()
+      .$defaultFn(isoNow),
+    updated_at: timestamp('updated_at', { withTimezone: true, mode: 'string' })
+      .notNull()
+      .$defaultFn(isoNow)
+      .$onUpdateFn(isoNow),
+  },
+  (table) => [
+    index('ix_tactical_presets_user_id').on(table.user_id),
+    index('ix_tactical_presets_name').on(table.name),
+  ]
+);
+
+// ==========================================
 // DRIZZLE RELATIONS
 // ==========================================
 export const usersRelations = relations(users, ({ many }) => ({
   scenarios: many(scenarios),
+  tacticalPresets: many(tacticalPresets),
   refreshTokens: many(refreshTokens),
   passwordResetTokens: many(passwordResetTokens),
 }));
@@ -322,6 +354,13 @@ export const knowledgeChunksRelations = relations(knowledgeChunks, ({ one }) => 
   }),
 }));
 
+export const tacticalPresetsRelations = relations(tacticalPresets, ({ one }) => ({
+  user: one(users, {
+    fields: [tacticalPresets.user_id],
+    references: [users.id],
+  }),
+}));
+
 // Export inferred types
 export type UserRecord = typeof users.$inferSelect;
 export type NewUserRecord = typeof users.$inferInsert;
@@ -337,3 +376,5 @@ export type ConversationMessageRecord = typeof conversationMessages.$inferSelect
 export type NewConversationMessageRecord = typeof conversationMessages.$inferInsert;
 export type KnowledgeDocumentRecord = typeof knowledgeDocuments.$inferSelect;
 export type KnowledgeChunkRecord = typeof knowledgeChunks.$inferSelect;
+export type TacticalPresetRecord = typeof tacticalPresets.$inferSelect;
+export type NewTacticalPresetRecord = typeof tacticalPresets.$inferInsert;

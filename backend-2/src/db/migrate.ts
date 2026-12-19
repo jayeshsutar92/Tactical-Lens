@@ -80,6 +80,23 @@ export async function runMigrations(): Promise<void> {
       END $$;
     `);
 
+    // 5. Tactical Presets Table
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS tactical_presets (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name VARCHAR(120) NOT NULL,
+        formation VARCHAR(30) NOT NULL,
+        description TEXT,
+        players JSONB NOT NULL,
+        ball_position JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS ix_tactical_presets_user_id ON tactical_presets(user_id);
+      CREATE INDEX IF NOT EXISTS ix_tactical_presets_name ON tactical_presets(name);
+    `);
+
     logger.info('Database migration completed successfully.');
   } catch (err) {
     logger.error('Database migration failed:', err);

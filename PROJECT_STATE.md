@@ -137,9 +137,9 @@ Tactical-Lens/
   - Rewrote root `README.md` as a concise engineering and product brief covering the problem statement, requirements/scope, deterministic-first + RAG + security architecture decisions, solved challenges, user feedback iteration loop, and quick-start guide.
 - [x] **Core LangGraph Agent, Football Guardrail & Scenario Tools (`backend-2/`):**
   - Installed `@langchain/langgraph`, `@langchain/core`, and `@langchain/groq` in `backend-2/` and added canonical `105×68m` formation presets + `[1..104] × [1..67]` coordinate clamping (`backend-2/src/data/formations.ts`).
-  - Defined `TacticalAgentState` (`backend-2/src/agent/state.ts`) with `messagesStateReducer`, immutable server-populated `userId`, `activeScenarioId`, `domainAllowed`, `boardMutated`, `lastToolResult`, and `toolsUsed`.
-  - Built four Zod-validated LangChain tools (`backend-2/src/agent/tools.ts`) scoped to `userId` and `activeScenarioId`: `search_tactical_rag` (`Xenova/bge-small-en-v1.5` 384-dim `pgvector` search), `create_scenario`, `update_players_and_ball` (ownership + `[1..104] × [1..67]` clamping), and `run_geometry_analysis` (`TacticalEngine`).
-  - Wired `StateGraph` (`backend-2/src/agent/graph.ts`) with `guardrail_node` (football-only gate blocking off-topic prompts before RAG/tools), `router_agent_node` (`ChatGroq` using `openai/gpt-oss-120b`), and conditional `ToolNode` loop, exposed via `POST /api/v1/agent/chat` (`backend-2/src/routes/agent.ts`) behind `requireAuth`, `csrfProtection`, `aiComputeLimiter`, and `.strict()` Zod validation.
+  - Defined `TacticalAgentState` (`backend-2/src/agent/state.ts`) with `messagesStateReducer`, immutable server-populated `userId`, `activeScenarioId`, `domainAllowed`, `boardMutated`, `lastToolResult`, `pendingConfirmation`, and `toolsUsed`.
+  - Built Zod-validated LangChain tools (`backend-2/src/agent/tools.ts`) scoped to `userId` and `activeScenarioId`: `search_tactical_rag` (`Xenova/bge-small-en-v1.5` 384-dim `pgvector` search), `create_scenario`, `update_players_and_ball`, `run_geometry_analysis` (`TacticalEngine`), plus reusable Preset CRUD tools (`create_preset`, `update_preset`, `delete_preset`) backed by `tactical_presets` (`backend-2/src/db/schema.ts`, `migrate.ts`, `PresetService`).
+  - Wired `StateGraph` (`backend-2/src/agent/graph.ts`) with `MemorySaver` checkpointer (`thread_id`), `guardrail_node` (football-only gate blocking off-topic prompts before RAG/tools), `router_agent_node` (`ChatGroq` using `openai/gpt-oss-120b`), conditional `ToolNode` loop, and `confirm_destructive_node` calling `interrupt()` before executing `delete_preset`, exposed via `POST /api/v1/agent/chat` (`status: 'completed' | 'needs_confirmation'`) and `POST /api/v1/agent/chat/resume` (`new Command({ resume: { confirmed } })` with cross-user thread ownership verification) behind `requireAuth`, `csrfProtection`, `aiComputeLimiter`, and `.strict()` Zod validation.
 
 ---
 
@@ -163,7 +163,7 @@ npx tsc -b
 # Frontend production build
 npm run build
 
-# Backend-2 type checking & test suite (121 tests across 16 test suites)
+# Backend-2 type checking & test suite (123 tests across 16 test suites)
 cd backend-2
 npm run typecheck
 npm test
