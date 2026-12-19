@@ -1,4 +1,4 @@
-import { type FC, useState } from 'react'
+import { type FC, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Compass,
@@ -24,6 +24,7 @@ import {
 import { AnalysisFocusSelector } from '../../components/analysis/index.ts'
 import { TacticalPitch } from '../../components/pitch/index.ts'
 import { useApiQuery } from '../../hooks/useApi.ts'
+import { useTacticalAgent } from '../../hooks/useTacticalAgent.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
 import { analysisService } from '../../api/services/analysis.ts'
 import { saveRecentAnalysis } from '../../utils/recentAnalyses.ts'
@@ -62,17 +63,27 @@ export const AnalysisPage: FC = () => {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisError, setAnalysisError] = useState<string | null>(null)
 
-  const { data: scenarios, isLoading: loadingScenarios } = useApiQuery(
+  const {
+    data: scenarios,
+    isLoading: loadingScenarios,
+    refetch: refetchScenarios,
+  } = useApiQuery(
     () => scenarioService.getScenarios(),
     [],
   )
+
+  const { setActiveScenarioId, registerBoardSyncListener } = useTacticalAgent()
 
   const selectedScenarioId =
     userSelectedScenarioId ||
     (scenarioIdParam && scenarios?.some((s) => s.id === scenarioIdParam) ? scenarioIdParam : '') ||
     (scenarios && scenarios.length > 0 ? scenarios[0].id : '')
 
-  const { data: selectedScenario, isLoading: loadingSelectedScenario } = useApiQuery(
+  const {
+    data: selectedScenario,
+    isLoading: loadingSelectedScenario,
+    refetch: refetchSelectedScenario,
+  } = useApiQuery(
     () =>
       selectedScenarioId
         ? scenarioService.getScenarioById(selectedScenarioId)
@@ -80,6 +91,28 @@ export const AnalysisPage: FC = () => {
     [selectedScenarioId],
     { enabled: Boolean(selectedScenarioId) },
   )
+
+  useEffect(() => {
+    setActiveScenarioId(selectedScenarioId || null)
+  }, [selectedScenarioId, setActiveScenarioId])
+
+  useEffect(() => {
+    return registerBoardSyncListener(async (mutatedScenarioId) => {
+      await refetchScenarios()
+      if (mutatedScenarioId === selectedScenarioId) {
+        await refetchSelectedScenario()
+      } else {
+        setUserSelectedScenarioId(mutatedScenarioId)
+        setSearchParams({ scenario_id: mutatedScenarioId })
+      }
+    })
+  }, [
+    refetchScenarios,
+    refetchSelectedScenario,
+    registerBoardSyncListener,
+    selectedScenarioId,
+    setSearchParams,
+  ])
 
   const activeFocus: AnalysisFocusMode =
     userSelectedFocus ??

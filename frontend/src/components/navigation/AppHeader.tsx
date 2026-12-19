@@ -1,6 +1,7 @@
 import { type FC, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
+  Bot,
   Compass,
   History,
   LayoutDashboard,
@@ -55,6 +56,10 @@ export interface AppHeaderProps {
   onToggleDrawer?: () => void
   onCloseDrawer?: () => void
   toggleBtnRef?: React.RefObject<HTMLButtonElement | null>
+  agentDrawerOpen?: boolean
+  onToggleAgentDrawer?: () => void
+  agentToggleBtnRef?: React.RefObject<HTMLButtonElement | null>
+  agentNeedsConfirmation?: boolean
 }
 
 export const AppHeader: FC<AppHeaderProps> = ({
@@ -62,6 +67,10 @@ export const AppHeader: FC<AppHeaderProps> = ({
   onToggleDrawer,
   onCloseDrawer,
   toggleBtnRef: externalToggleRef,
+  agentDrawerOpen = false,
+  onToggleAgentDrawer,
+  agentToggleBtnRef,
+  agentNeedsConfirmation = false,
 }) => {
   const { isHealthy, isChecking } = useHealthCheck(20000)
 
@@ -169,6 +178,35 @@ export const AppHeader: FC<AppHeaderProps> = ({
             <Sparkles size={12} />
             <span>Groq AI</span>
           </div>
+
+          {onToggleAgentDrawer && (
+            <button
+              ref={agentToggleBtnRef}
+              type="button"
+              className={`pl-header-agent-btn${agentDrawerOpen ? ' is-open' : ''}`}
+              onClick={onToggleAgentDrawer}
+              aria-expanded={agentDrawerOpen}
+              aria-controls="tactical-agent-drawer"
+              aria-label={agentDrawerOpen ? 'Close Tactical Agent' : 'Open Tactical Agent'}
+              title={agentDrawerOpen ? 'Close Tactical Agent' : 'Open Tactical Agent'}
+            >
+              <Bot size={16} />
+              <span className="pl-header-agent-label">Tactical Agent</span>
+              {agentNeedsConfirmation && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '9999px',
+                    backgroundColor: '#f59e0b',
+                    boxShadow: '0 0 6px #f59e0b',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+            </button>
+          )}
         </div>
       </header>
 

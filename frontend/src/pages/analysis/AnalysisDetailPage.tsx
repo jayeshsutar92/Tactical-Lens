@@ -27,6 +27,7 @@ import {
 import { PitchSelectionExplainer, TacticalPitch } from '../../components/pitch/index.ts'
 import { AnalysisFocusSelector, AnalysisReportView, FollowUpConversation } from '../../components/analysis/index.ts'
 import { useApiQuery } from '../../hooks/useApi.ts'
+import { useTacticalAgent } from '../../hooks/useTacticalAgent.ts'
 import { analysisService } from '../../api/services/analysis.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
 import { saveRecentAnalysis } from '../../utils/recentAnalyses.ts'
@@ -68,11 +69,26 @@ export const AnalysisDetailPage: FC = () => {
   const {
     data: scenario,
     isLoading: loadingScenario,
+    refetch: refetchScenario,
   } = useApiQuery(
     () => (analysis?.scenario_id ? scenarioService.getScenarioById(analysis.scenario_id) : Promise.resolve(null)),
     [analysis?.scenario_id],
     { enabled: Boolean(analysis?.scenario_id) },
   )
+
+  const { setActiveScenarioId, registerBoardSyncListener } = useTacticalAgent()
+
+  useEffect(() => {
+    setActiveScenarioId(analysis?.scenario_id ?? null)
+  }, [analysis?.scenario_id, setActiveScenarioId])
+
+  useEffect(() => {
+    return registerBoardSyncListener(async (mutatedScenarioId) => {
+      if (analysis?.scenario_id && mutatedScenarioId === analysis.scenario_id) {
+        await refetchScenario()
+      }
+    })
+  }, [analysis?.scenario_id, refetchScenario, registerBoardSyncListener])
 
   // Archive in recent analyses when loaded
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { type FC, useState } from 'react'
+import { type FC, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
 } from '../../components/common/index.ts'
 import { PlayerInspector, TacticalPitch } from '../../components/pitch/index.ts'
 import { useApiMutation, useApiQuery } from '../../hooks/useApi.ts'
+import { useTacticalAgent } from '../../hooks/useTacticalAgent.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
 import type { Player } from '../../types/scenario.ts'
 import { formatDate, formatMatchPhase } from '../../utils/formatters.ts'
@@ -52,6 +53,20 @@ export const ScenarioDetailPage: FC = () => {
     [id],
     { enabled: Boolean(id) },
   )
+
+  const { setActiveScenarioId, registerBoardSyncListener } = useTacticalAgent()
+
+  useEffect(() => {
+    setActiveScenarioId(id ?? null)
+  }, [id, setActiveScenarioId])
+
+  useEffect(() => {
+    return registerBoardSyncListener(async (mutatedScenarioId) => {
+      if (id && mutatedScenarioId === id) {
+        await refetch()
+      }
+    })
+  }, [id, refetch, registerBoardSyncListener])
 
   // Delete mutation
   const { mutate: deleteScenario, isLoading: isDeleting } = useApiMutation(

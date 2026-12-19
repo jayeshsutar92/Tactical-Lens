@@ -1,4 +1,4 @@
-import { type FC, useState } from 'react'
+import { type FC, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -24,6 +24,7 @@ import {
 import { AnalysisFocusSelector } from '../../components/analysis/index.ts'
 import { PlayerInspector, TacticalPitch } from '../../components/pitch/index.ts'
 import { useApiMutation, useApiQuery } from '../../hooks/useApi.ts'
+import { useTacticalAgent } from '../../hooks/useTacticalAgent.ts'
 import { scenarioService } from '../../api/services/scenarios.ts'
 import type { AnalysisFocusMode } from '../../types/analysis.ts'
 import type {
@@ -1030,9 +1031,12 @@ const ScenarioBuilderForm: FC<ScenarioBuilderFormProps> = ({
 }
 
 export const ScenarioBuilderPage: FC = () => {
+  const navigate = useNavigate()
   const { id: routeScenarioId } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
   const editScenarioId = routeScenarioId || searchParams.get('edit_id') || searchParams.get('scenario_id') || null
+  const [agentSyncVersion, setAgentSyncVersion] = useState(0)
+  const { setActiveScenarioId, registerBoardSyncListener } = useTacticalAgent()
 
   const {
     data: existingScenario,
@@ -1044,6 +1048,21 @@ export const ScenarioBuilderPage: FC = () => {
     [editScenarioId],
     { enabled: Boolean(editScenarioId) },
   )
+
+  useEffect(() => {
+    setActiveScenarioId(editScenarioId)
+  }, [editScenarioId, setActiveScenarioId])
+
+  useEffect(() => {
+    return registerBoardSyncListener(async (mutatedScenarioId) => {
+      if (editScenarioId && mutatedScenarioId === editScenarioId) {
+        await refetchExisting()
+        setAgentSyncVersion((prev) => prev + 1)
+      } else {
+        navigate(`/builder?edit_id=${mutatedScenarioId}`, { replace: true })
+      }
+    })
+  }, [editScenarioId, navigate, refetchExisting, registerBoardSyncListener])
 
   if (editScenarioId && isLoadingExisting && !existingScenario) {
     return (
@@ -1085,7 +1104,11 @@ export const ScenarioBuilderPage: FC = () => {
 
   return (
     <ScenarioBuilderForm
-      key={existingScenario ? existingScenario.id : 'clean-scenario-builder'}
+      key={
+        existingScenario
+          ? `${existingScenario.id}:${existingScenario.updated_at ?? ''}:${agentSyncVersion}`
+          : 'clean-scenario-builder'
+      }
       initialScenario={existingScenario}
       editScenarioId={editScenarioId}
     />
