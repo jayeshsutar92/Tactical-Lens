@@ -112,7 +112,7 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
     '',
     'Tool usage rules:',
     '- Call `search_tactical_rag` when coaching doctrine, tactical theory, or training concepts add authoritative value.',
-    '- Call `create_scenario` when the user asks to create/set up a new tactical board or match matchup.',
+    '- Call `create_scenario` when the user asks to create/set up a new tactical board or match matchup. Keep `tactical_situation` concise (under 150 characters), `title` under 120 characters, and `description` under 500 characters.',
     '- Call `update_players_and_ball` when the user asks to move players, change names/numbers/roles, or move the ball on the active scenario.',
     '- Call `run_geometry_analysis` BEFORE citing any player distances, passing lanes, cover shadows, compactness dimensions, or Zone 14 density metrics for a scenario.',
     '- Call `create_preset`, `update_preset`, or `delete_preset` to manage the user\'s saved reusable tactical presets (`delete_preset` triggers confirmation automatically; call it alone).',
@@ -137,8 +137,63 @@ function createDefaultGroqModel(): ChatGroq {
     model: config.groqModel,
     temperature: 0.2,
     maxTokens: 2048,
-    maxRetries: config.groqMaxRetries,
+    maxRetries: 1,
   });
+}
+
+function isToolUseFailedError(err: unknown): boolean {
+  const errObj = err as { status?: number; code?: string; error?: { code?: string }; message?: string };
+  const msg = errObj?.message || String(err);
+  const code = errObj?.error?.code || errObj?.code || '';
+  return (
+    code === 'tool_use_failed' ||
+    /tool_use_failed|tool call validation failed|failed to call a function/i.test(msg)
+  );
+}
+
+function isRateLimitError(err: unknown): boolean {
+  const errObj = err as { status?: number; message?: string };
+  const msg = errObj?.message || String(err);
+  return (
+    errObj?.status === 429 ||
+    /\b429\b|rate[_\s-]?limit|too many requests|tokens per minute|requests per minute/i.test(msg)
+  );
+}
+
+function extractRetryAfterHint(err: unknown): string | null {
+  const errObj = err as {
+    headers?: Record<string, unknown> & { get?: (name: string) => string | null };
+    response?: { headers?: Record<string, unknown> & { get?: (name: string) => string | null } };
+    message?: string;
+  };
+  const headerVal =
+    errObj?.headers?.get?.('retry-after') ??
+    errObj?.headers?.['retry-after'] ??
+    errObj?.response?.headers?.get?.('retry-after') ??
+    errObj?.response?.headers?.['retry-after'];
+
+  if (typeof headerVal === 'string' && headerVal.trim()) {
+    return `${headerVal.trim()}s`;
+  }
+  if (typeof headerVal === 'number' && Number.isFinite(headerVal)) {
+    return `${Math.ceil(headerVal)}s`;
+  }
+
+  const msg = errObj?.message || '';
+  const match = msg.match(/try again in\s+([0-9]+(?:\.[0-9]+)?\s*(?:ms|s|m))/i);
+  return match ? match[1].replace(/\s+/g, '') : null;
+}
+
+function buildRateLimitReply(err: unknown): AIMessage {
+  const retryHint = extractRetryAfterHint(err);
+  logger.warn(
+    `LangGraph router_agent_node hit 429 rate limit${retryHint ? ` (retry-after: ${retryHint})` : ''}.`
+  );
+  return new AIMessage(
+    retryHint
+      ? `Groq AI rate limit reached. Please wait about ${retryHint} before sending your next message.`
+      : 'Groq AI rate limit reached. Please wait a few seconds before sending your next message.'
+  );
 }
 
 function parseJsonSafe(raw: unknown): Record<string, unknown> | null {
@@ -203,6 +258,40 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
       return { messages: [response] };
     } catch (err) {
       if (err instanceof ConfigurationError) throw err;
+
+      if (isRateLimitError(err)) {
+        return { messages: [buildRateLimitReply(err)] };
+      }
+
+      if (isToolUseFailedError(err)) {
+        logger.warn('LangGraph router_agent_node encountered 400 tool_use_failed; attempting single corrective retry.');
+        const retryInstruction = new SystemMessage(
+          'Your previous tool call failed JSON schema validation (tool_use_failed). Retry ONCE with concise string arguments (keep tactical_situation under 100 chars, title under 120 chars, description under 500 chars) and coordinates inside [1..104] x [1..67], or reply directly in plain English if no tool call is needed.'
+        );
+        try {
+          const retryResponse = await runnable.invoke([
+            systemMessage,
+            ...state.messages,
+            retryInstruction,
+          ]);
+          return { messages: [retryResponse] };
+        } catch (retryErr) {
+          if (retryErr instanceof ConfigurationError) throw retryErr;
+          if (isRateLimitError(retryErr)) {
+            return { messages: [buildRateLimitReply(retryErr)] };
+          }
+          const retryMsg = (retryErr as Error)?.message || String(retryErr);
+          logger.warn(`LangGraph corrective retry also failed cleanly: ${retryMsg}`);
+          return {
+            messages: [
+              new AIMessage(
+                'I could not format that board tool call cleanly on this attempt. Please try again with a shorter scenario description (for example: "Create a 4-3-3 high press vs 4-2-3-1").'
+              ),
+            ],
+          };
+        }
+      }
+
       const errMsg = (err as Error)?.message || String(err);
       logger.error(`LangGraph router_agent_node failed: ${errMsg}`);
       throw new AIProviderError(`Tactical agent inference failed: ${errMsg}`);

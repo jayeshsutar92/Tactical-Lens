@@ -9,6 +9,7 @@ import {
   runTacticalAgentTurn,
 } from '../src/agent/graph.js';
 import {
+  createScenarioToolSchema,
   executeCreatePreset,
   executeCreateScenario,
   executeRunGeometryAnalysis,
@@ -554,5 +555,104 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
       }),
     });
     expect(invalidResumeRes.status).toBe(422);
+  });
+
+  it('accepts a 115-character tactical_situation in create_scenario schema and truncates safely to DB limits', async () => {
+    const longSituation =
+      'High press 4-3-3 trap forcing the opponent right centre-back toward the sideline while double pivoting Zone 14 lanes';
+    expect(longSituation.length).toBeGreaterThanOrEqual(115);
+
+    const parsed = createScenarioToolSchema.parse({
+      title: 'Long Tactical Situation Resilience Scenario',
+      match_phase: 'high_press',
+      tactical_situation: longSituation,
+      attacking_team: { name: 'Build-up XI', formation: '4-2-3-1' },
+      defending_team: { name: 'Pressing XI', formation: '4-3-3' },
+    });
+    expect(parsed.tactical_situation).toBe(longSituation);
+
+    const created = await executeCreateScenario(parsed, userAId);
+    createdScenarioIds.push(created.activeScenarioId);
+
+    expect(created.scenario.tactical_situation.length).toBeLessThanOrEqual(100);
+    expect(created.scenario.tactical_situation.endsWith('...')).toBe(true);
+  });
+
+  it('handles 400 tool_use_failed with a single corrective retry and handles 429 rate limits gracefully', async () => {
+    // 1. Recover after single corrective retry
+    let attempt = 0;
+    const retryRecoverModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async () => {
+          attempt++;
+          if (attempt === 1) {
+            throw Object.assign(new Error('400 tool_use_failed: tool call validation failed'), {
+              status: 400,
+              code: 'tool_use_failed',
+            });
+          }
+          return new AIMessage('Recovered after concise retry.');
+        },
+      }),
+      invoke: async () => new AIMessage('Fallback'),
+    };
+
+    const recovered = await runTacticalAgentTurn(
+      {
+        message: 'Create a 4-3-3 high press scenario',
+        userId: userAId,
+      },
+      { model: retryRecoverModel }
+    );
+    expect(attempt).toBe(2);
+    expect(recovered.reply).toBe('Recovered after concise retry.');
+
+    // 2. Clean user-facing message if corrective retry also fails (never crashes with unhandled error)
+    let failCount = 0;
+    const doubleFailModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async () => {
+          failCount++;
+          throw Object.assign(new Error('tool_use_failed: parameters did not match schema'), {
+            status: 400,
+          });
+        },
+      }),
+      invoke: async () => new AIMessage('Fallback'),
+    };
+
+    const softFail = await runTacticalAgentTurn(
+      {
+        message: 'Create a 4-3-3 high press scenario',
+        userId: userAId,
+      },
+      { model: doubleFailModel }
+    );
+    expect(failCount).toBe(2);
+    expect(softFail.reply.toLowerCase()).toContain('shorter scenario description');
+
+    // 3. 429 rate-limit does NOT spam retries and surfaces retry-after wait hint cleanly
+    let rateCalls = 0;
+    const rateLimitModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async () => {
+          rateCalls++;
+          throw Object.assign(new Error('429 Too Many Requests: Rate limit reached. Please try again in 12s'), {
+            status: 429,
+          });
+        },
+      }),
+      invoke: async () => new AIMessage('Fallback'),
+    };
+
+    const rateLimited = await runTacticalAgentTurn(
+      {
+        message: 'Explain 4-2-3-1 double pivot pressing',
+        userId: userAId,
+      },
+      { model: rateLimitModel }
+    );
+    expect(rateCalls).toBe(1);
+    expect(rateLimited.reply).toContain('12s');
   });
 });

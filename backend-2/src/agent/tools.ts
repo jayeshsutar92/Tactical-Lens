@@ -60,7 +60,7 @@ export const createScenarioToolSchema = z.object({
       'defensive_transition',
     ])
     .default('high_press'),
-  tactical_situation: z.string().min(3).max(100),
+  tactical_situation: z.string().min(3).max(300),
   attacking_team: teamInputSchema,
   defending_team: teamInputSchema,
   ball_position: z
@@ -184,6 +184,20 @@ function applyTeamOverrides(
   return updated;
 }
 
+const SCENARIO_TITLE_DB_MAX = 255;
+const SCENARIO_SITUATION_DB_MAX = 100;
+const SCENARIO_DESCRIPTION_DB_MAX = 1500;
+
+/**
+ * Collapses extra whitespace and safely truncates text to satisfy PostgreSQL column limits.
+ */
+export function normalizeDbString(value: string, maxLen: number): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  if (maxLen <= 3) return cleaned.slice(0, maxLen);
+  return `${cleaned.slice(0, maxLen - 3).trimEnd()}...`;
+}
+
 /**
  * Pure helper persisting a new 105x68m scenario strictly under `userId`
  * with all player and ball coordinates clamped within [1..104] x [1..67].
@@ -227,10 +241,12 @@ export async function executeCreateScenario(
 
   const created = await ScenarioService.createScenario(
     {
-      title: input.title.trim(),
-      description: input.description?.trim() ?? null,
+      title: normalizeDbString(input.title, SCENARIO_TITLE_DB_MAX),
+      description: input.description
+        ? normalizeDbString(input.description, SCENARIO_DESCRIPTION_DB_MAX)
+        : null,
       match_phase: input.match_phase,
-      tactical_situation: input.tactical_situation.trim(),
+      tactical_situation: normalizeDbString(input.tactical_situation, SCENARIO_SITUATION_DB_MAX),
       attacking_team: attackingTeam,
       defending_team: defendingTeam,
       ball_position: {
