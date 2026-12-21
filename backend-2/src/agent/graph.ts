@@ -35,13 +35,47 @@ const OFF_TOPIC_REPLY =
   'I am the TacticalLens football tactics assistant and can only help with football tactics, formations, player positioning, coaching principles, and TacticalLens scenarios. Ask me to build or adjust a tactical board, run spatial geometry analysis, or explain a football concept.';
 
 const EXPLICIT_OFF_TOPIC_PATTERN =
-  /\b(cricket|ipl|bcci|wicket|batsman|bowler|leg[-\s]?spin|googly|basketball|nba|three[-\s]?pointer|slam\s+dunk|pick[-\s]?and[-\s]?roll|baseball|mlb|home\s+run|nfl|quarterback|touchdown|tennis|wimbledon|badminton|hockey|rugby|formula\s+1|f1\s+race|golf|chess|python|javascript|typescript|react\s+(hook|component)|html|css|sql\s+query|sorting\s+algorithm|binary\s+search|politics|election|president|prime\s+minister|stock\s+market|bitcoin|crypto|ethereum|recipe|cooking)\b/i;
+  /\b(cricket|ipl|bcci|wicket|batsman|bowler|leg[-\s]?spin|googly|basketball|nba|three[-\s]?pointer|slam\s+dunk|pick[-\s]?and[-\s]?roll|baseball|mlb|home\s+run|nfl|quarterback|touchdown|tennis|wimbledon|badminton|hockey|rugby|formula\s+1|f1\s+race|golf|chess|python|javascript|typescript|react\s+(hook|component)|html|css|sql\s+query|sorting\s+algorithm|binary\s+search|coding|programming|math\s+homework|homework|politics|election|president|prime\s+minister|stock\s+market|bitcoin|crypto|ethereum|recipe|cooking)\b/i;
 
 const FOOTBALL_DOMAIN_PATTERN =
   /\b(football|soccer|tactic|tactics|tactical|formation|preset|presets|lineup|xi|press|pressing|gegenpress|counter[-\s]?press|low[-\s]?block|mid[-\s]?block|high[-\s]?press|build[-\s]?up|buildup|transition|zone\s*14|half[-\s]?space|cover\s+shadow|passing\s+lane|compactness|haramball|offside|pitch|ball|goal|goalkeeper|keeper|defender|center[-\s]?back|centre[-\s]?back|fullback|wingback|midfielder|pivot|winger|striker|forward|gk|cb|lcb|rcb|lb|rb|lwb|rwb|dm|cdm|cm|cam|am|lw|rw|st|cf|lm|rm|scenario|tacticallens|geometry|guardiola|klopp|simeone|mourinho|arteta|bielsa|sacchi|ancelotti|coach|coaching|manager|match|rest\s+defense|third[-\s]?man|overload|switch\s+of\s+play|corner\s+kick|free\s+kick|penalty|set\s+piece|jersey|squad)\b|\b\d-\d-\d(?:-\d)?\b/i;
 
-const GREETING_ONLY_PATTERN =
-  /^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|howdy|help|what\s+can\s+you\s+do)\b[!?. ]*$/i;
+const CONVERSATIONAL_CLAUSE_PATTERN =
+  /^(?:hi|hello|hey|yo|sup|howdy|greetings|good\s+(?:morning|afternoon|evening|night)|what'?s\s+up|how\s+are\s+you(?:\s+doing)?|how'?s\s+it\s+going|who\s+are\s+you|what\s+are\s+you|what\s+can\s+you\s+do|what\s+do\s+you\s+do|help(?:\s+me)?|thanks?(?:\s+(?:a\s+lot|so\s+much))?|thank\s+you(?:\s+(?:very\s+much|so\s+much))?|thx|ty|appreciate\s+it|much\s+appreciated|ok|okay|got\s+it|understood|sounds\s+good|makes\s+sense|cool|nice|great|awesome|perfect|alright|all\s+right|sure|bye|goodbye|see\s+(?:you|ya)(?:\s+later)?|take\s+care)(?:\s+(?:there|ai|bot|assistant|coach|mate|friend|everyone|team))?$/i;
+
+const THANKS_OR_ACK_PATTERN =
+  /\b(thanks?|thank\s+you|thx|ty|appreciate\s+it|much\s+appreciated|got\s+it|understood|sounds\s+good|makes\s+sense|ok|okay|cool|nice|great|awesome|perfect|alright|all\s+right|sure)\b/i;
+
+const FAREWELL_PATTERN = /\b(bye|goodbye|see\s+(?:you|ya)|take\s+care|good\s+night)\b/i;
+
+/**
+ * Checks whether the input consists purely of casual greetings, formalities, or assistant meta-questions.
+ */
+export function isConversationalOpenerOrFormality(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed || EXPLICIT_OFF_TOPIC_PATTERN.test(trimmed)) {
+    return false;
+  }
+
+  // Split multi-part polite openers (e.g. "Hey there, how are you?" or "Okay, thanks!")
+  const clauses = trimmed
+    .split(/[,;!?.]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (clauses.length === 0) return false;
+  return clauses.every((clause) => CONVERSATIONAL_CLAUSE_PATTERN.test(clause));
+}
+
+function buildConversationalReply(message: string): string {
+  if (FAREWELL_PATTERN.test(message)) {
+    return 'See you on the touchline! Come back anytime to build tactical boards, test pressing shapes, or analyze football concepts.';
+  }
+  if (THANKS_OR_ACK_PATTERN.test(message) && !/\b(hi|hello|hey|who|what|how|help)\b/i.test(message)) {
+    return "You're welcome! Tell me whenever you want to create or edit a scenario, move players, or break down a football tactic.";
+  }
+  return "Hey! I'm TacticalLens's football tactical assistant. Tell me a formation to build, a player to move, or a football concept to break down.";
+}
 
 /** Shared in-memory checkpointer persisting paused HITL threads across HTTP calls. */
 const sharedCheckpointer = new MemorySaver();
@@ -64,7 +98,7 @@ export function evaluateFootballDomain(
     return true;
   }
 
-  if (GREETING_ONLY_PATTERN.test(trimmed)) {
+  if (isConversationalOpenerOrFormality(trimmed)) {
     return true;
   }
 
@@ -120,6 +154,7 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
     '- Call `run_geometry_analysis` BEFORE citing any player distances, passing lanes, cover shadows, compactness dimensions, or Zone 14 density metrics for a scenario.',
     '- Call `create_preset`, `update_preset`, `delete_preset`, or `delete_scenario` to manage presets or delete a board (`delete_preset` and `delete_scenario` trigger confirmation automatically; call them alone).',
     '- Never fabricate player coordinates or spatial distances. If no scenario is active when the user asks to analyze or edit the board, explain clearly or offer to create one first.',
+    '- Respond warmly to greetings, small talk, and meta-questions without calling any tools.',
     '- Never mention internal user IDs or raw backend configuration.',
   ].join('\n');
 }
@@ -238,6 +273,16 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     return {
       domainAllowed: false,
       messages: [new AIMessage(OFF_TOPIC_REPLY)],
+    };
+  };
+
+  const greetingReplyNode = async (
+    state: TacticalAgentStateType
+  ): Promise<Partial<TacticalAgentStateType>> => {
+    const latestText = getLatestHumanMessageText(state.messages);
+    return {
+      domainAllowed: true,
+      messages: [new AIMessage(buildConversationalReply(latestText))],
     };
   };
 
@@ -490,8 +535,15 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
 
   const routeAfterGuardrail = (
     state: TacticalAgentStateType
-  ): 'router_agent' | 'off_topic_redirect' => {
-    return state.domainAllowed ? 'router_agent' : 'off_topic_redirect';
+  ): 'greeting_reply' | 'router_agent' | 'off_topic_redirect' => {
+    if (!state.domainAllowed) {
+      return 'off_topic_redirect';
+    }
+    const latestText = getLatestHumanMessageText(state.messages);
+    if (isConversationalOpenerOrFormality(latestText) && !FOOTBALL_DOMAIN_PATTERN.test(latestText)) {
+      return 'greeting_reply';
+    }
+    return 'router_agent';
   };
 
   const routeAfterRouter = (
@@ -515,14 +567,17 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
   const graph = new StateGraph(TacticalAgentState)
     .addNode('guardrail', guardrailNode)
     .addNode('off_topic_redirect', offTopicRedirectNode)
+    .addNode('greeting_reply', greetingReplyNode)
     .addNode('router_agent', routerAgentNode)
     .addNode('tools', toolsNode)
     .addNode('confirm_destructive', confirmDestructiveNode)
     .addEdge(START, 'guardrail')
     .addConditionalEdges('guardrail', routeAfterGuardrail, {
+      greeting_reply: 'greeting_reply',
       router_agent: 'router_agent',
       off_topic_redirect: 'off_topic_redirect',
     })
+    .addEdge('greeting_reply', END)
     .addEdge('off_topic_redirect', END)
     .addConditionalEdges('router_agent', routeAfterRouter, {
       confirm_destructive: 'confirm_destructive',

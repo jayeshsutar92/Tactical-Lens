@@ -881,4 +881,47 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
       .limit(1);
     expect(deletedCheck).toBeUndefined();
   });
+
+  it('allows casual greetings, formalities, and meta-questions without tools while blocking IPL cricket queries', async () => {
+    const mockInvoke = vi.fn(async () => new AIMessage('Should not invoke LLM for pure greetings or off-topic blocks'));
+    const mockModel: AgentModelLike = {
+      bindTools: () => ({ invoke: mockInvoke }),
+      invoke: mockInvoke,
+    };
+
+    const allowedOpeners = [
+      'Hello there',
+      'hey there',
+      'hello ai',
+      'how are you?',
+      'thanks',
+      'what can you do?',
+    ];
+
+    for (const msg of allowedOpeners) {
+      const turn = await runTacticalAgentTurn(
+        {
+          message: msg,
+          userId: userAId,
+        },
+        { model: mockModel }
+      );
+      expect(turn.domainAllowed).toBe(true);
+      expect(turn.boardMutated).toBe(false);
+      expect(turn.toolsUsed).toEqual([]);
+      expect(turn.reply.length).toBeGreaterThan(10);
+    }
+
+    const iplBlocked = await runTacticalAgentTurn(
+      {
+        message: 'Who won the IPL cricket match?',
+        userId: userAId,
+      },
+      { model: mockModel }
+    );
+    expect(iplBlocked.domainAllowed).toBe(false);
+    expect(iplBlocked.boardMutated).toBe(false);
+    expect(iplBlocked.toolsUsed).toEqual([]);
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
 });
