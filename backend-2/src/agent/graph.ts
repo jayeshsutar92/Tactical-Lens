@@ -12,6 +12,7 @@ import { Command, END, MemorySaver, START, StateGraph, interrupt } from '@langch
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { config } from '../config/env.js';
 import { PresetService } from '../services/presetService.js';
+import { ScenarioService } from '../services/scenarioService.js';
 import {
   AIProviderError,
   ConfigurationError,
@@ -27,6 +28,7 @@ import {
 import {
   createTacticalAgentTools,
   executeDeletePresetAfterConfirmation,
+  executeDeleteScenarioAfterConfirmation,
 } from './tools.js';
 
 const OFF_TOPIC_REPLY =
@@ -113,9 +115,10 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
     'Tool usage rules:',
     '- Call `search_tactical_rag` when coaching doctrine, tactical theory, or training concepts add authoritative value.',
     '- Call `create_scenario` when the user asks to create/set up a new tactical board or match matchup. Keep `tactical_situation` concise (under 150 characters), `title` under 120 characters, and `description` under 500 characters.',
-    '- Call `update_players_and_ball` when the user asks to move players, change names/numbers/roles, or move the ball on the active scenario.',
+    '- Call `update_scenario` when the user asks to rename the active board or update its `title`, `description`, `tactical_situation`, or `match_phase`.',
+    '- Call `update_players_and_ball` when the user asks to rename players (`newName`), change jersey numbers (`newJerseyNumber`), update roles, move players (`x`, `y`), or move the ball on the active scenario.',
     '- Call `run_geometry_analysis` BEFORE citing any player distances, passing lanes, cover shadows, compactness dimensions, or Zone 14 density metrics for a scenario.',
-    '- Call `create_preset`, `update_preset`, or `delete_preset` to manage the user\'s saved reusable tactical presets (`delete_preset` triggers confirmation automatically; call it alone).',
+    '- Call `create_preset`, `update_preset`, `delete_preset`, or `delete_scenario` to manage presets or delete a board (`delete_preset` and `delete_scenario` trigger confirmation automatically; call them alone).',
     '- Never fabricate player coordinates or spatial distances. If no scenario is active when the user asks to analyze or edit the board, explain clearly or offer to create one first.',
     '- Never mention internal user IDs or raw backend configuration.',
   ].join('\n');
@@ -353,115 +356,136 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     state: TacticalAgentStateType
   ): Promise<Partial<TacticalAgentStateType>> => {
     const lastMessage = state.messages[state.messages.length - 1] as AIMessage | undefined;
-    const deleteCall = lastMessage?.tool_calls?.find((c) => c.name === 'delete_preset');
+    const destructiveCall = lastMessage?.tool_calls?.find(
+      (c) => c.name === 'delete_preset' || c.name === 'delete_scenario'
+    );
 
-    if (!deleteCall) {
+    if (!destructiveCall) {
       return {
         pendingConfirmation: null,
-        messages: [new AIMessage('No destructive preset deletion was requested.')],
+        messages: [new AIMessage('No destructive deletion was requested.')],
       };
     }
 
-    const presetId =
-      typeof deleteCall.args?.presetId === 'string' ? deleteCall.args.presetId.trim() : '';
+    const toolCallId = destructiveCall.id || crypto.randomUUID();
+    const toolName = destructiveCall.name as 'delete_preset' | 'delete_scenario';
 
-    if (!presetId) {
-      const errorPayload = { ok: false, error: 'Missing presetId for delete_preset confirmation.' };
-      return {
-        pendingConfirmation: null,
-        lastToolResult: errorPayload,
-        messages: [
-          new ToolMessage({
-            tool_call_id: deleteCall.id || crypto.randomUUID(),
-            name: 'delete_preset',
-            content: JSON.stringify(errorPayload),
-          }),
-          new AIMessage('Please specify a valid preset ID to delete.'),
-        ],
-      };
+    const buildToolResponse = (
+      payload: Record<string, unknown>,
+      replyText: string,
+      extra: Partial<TacticalAgentStateType> = {}
+    ): Partial<TacticalAgentStateType> => ({
+      pendingConfirmation: null,
+      lastToolResult: payload,
+      ...extra,
+      messages: [
+        new ToolMessage({
+          tool_call_id: toolCallId,
+          name: toolName,
+          content: JSON.stringify(payload),
+        }),
+        new AIMessage(replyText),
+      ],
+    });
+
+    const targetId =
+      toolName === 'delete_scenario'
+        ? typeof destructiveCall.args?.scenarioId === 'string' &&
+          destructiveCall.args.scenarioId.trim().length > 0
+          ? destructiveCall.args.scenarioId.trim()
+          : state.activeScenarioId || ''
+        : typeof destructiveCall.args?.presetId === 'string'
+          ? destructiveCall.args.presetId.trim()
+          : '';
+
+    const entityLabel = toolName === 'delete_scenario' ? 'tactical board' : 'tactical preset';
+
+    if (!targetId) {
+      return buildToolResponse(
+        { ok: false, error: `Missing target ID for ${toolName} confirmation.` },
+        `No ${entityLabel} is selected to delete.`
+      );
     }
 
-    // Verify ownership & load preset name idempotently BEFORE interrupting
-    let preset;
+    let confirmationPayload: PendingConfirmation;
+    let displayTitle = '';
     try {
-      preset = await PresetService.getPresetById(presetId, state.userId);
+      if (toolName === 'delete_scenario') {
+        const scenario = await ScenarioService.getScenarioById(targetId, state.userId);
+        displayTitle = scenario.title;
+        confirmationPayload = {
+          action: 'delete_scenario',
+          scenarioId: scenario.id,
+          scenarioTitle: scenario.title,
+        };
+      } else {
+        const preset = await PresetService.getPresetById(targetId, state.userId);
+        displayTitle = preset.name;
+        confirmationPayload = {
+          action: 'delete_preset',
+          presetId: preset.id,
+          presetName: preset.name,
+        };
+      }
     } catch (err) {
-      const errorPayload = { ok: false, error: (err as Error).message };
-      return {
-        pendingConfirmation: null,
-        lastToolResult: errorPayload,
-        messages: [
-          new ToolMessage({
-            tool_call_id: deleteCall.id || crypto.randomUUID(),
-            name: 'delete_preset',
-            content: JSON.stringify(errorPayload),
-          }),
-          new AIMessage(`Unable to delete preset: ${(err as Error).message}`),
-        ],
-      };
+      return buildToolResponse(
+        { ok: false, error: (err as Error).message },
+        `Unable to delete ${entityLabel}: ${(err as Error).message}`
+      );
     }
-
-    const confirmationPayload: PendingConfirmation = {
-      action: 'delete_preset',
-      presetId: preset.id,
-      presetName: preset.name,
-    };
 
     const resumeDecision = interrupt(confirmationPayload) as
       | { confirmed?: boolean }
       | boolean
       | undefined;
-
     const isConfirmed =
       typeof resumeDecision === 'boolean' ? resumeDecision : Boolean(resumeDecision?.confirmed);
 
     if (!isConfirmed) {
-      const cancelPayload = {
-        ok: false,
-        cancelled: true,
-        action: 'delete_preset',
-        presetId: preset.id,
-        presetName: preset.name,
-      };
-      return {
-        pendingConfirmation: null,
-        lastToolResult: cancelPayload,
-        messages: [
-          new ToolMessage({
-            tool_call_id: deleteCall.id || crypto.randomUUID(),
-            name: 'delete_preset',
-            content: JSON.stringify(cancelPayload),
-          }),
-          new AIMessage(
-            `Deletion cancelled. Your tactical preset "${preset.name}" was kept untouched.`
-          ),
-        ],
-      };
+      return buildToolResponse(
+        {
+          ok: false,
+          cancelled: true,
+          ...confirmationPayload,
+        },
+        `Deletion cancelled. Your ${entityLabel} "${displayTitle}" was kept untouched.`
+      );
     }
 
-    const deletion = await executeDeletePresetAfterConfirmation(preset.id, state.userId);
-    const successPayload = {
-      ok: true,
-      boardMutated: true,
-      action: 'delete_preset',
-      deletedPresetId: deletion.deletedPresetId,
-      presetName: preset.name,
-    };
+    if (toolName === 'delete_scenario') {
+      const deletion = await executeDeleteScenarioAfterConfirmation(targetId, state.userId);
+      return buildToolResponse(
+        {
+          ok: true,
+          boardMutated: true,
+          action: 'delete_scenario',
+          deletedScenarioId: deletion.deletedScenarioId,
+          scenarioTitle: displayTitle,
+        },
+        `Deleted tactical board "${displayTitle}" (${targetId}).`,
+        {
+          activeScenarioId: state.activeScenarioId === targetId ? null : state.activeScenarioId,
+          boardMutated: true,
+          toolsUsed: ['delete_scenario'],
+        }
+      );
+    }
 
-    return {
-      pendingConfirmation: null,
-      boardMutated: true,
-      toolsUsed: ['delete_preset'],
-      lastToolResult: successPayload,
-      messages: [
-        new ToolMessage({
-          tool_call_id: deleteCall.id || crypto.randomUUID(),
-          name: 'delete_preset',
-          content: JSON.stringify(successPayload),
-        }),
-        new AIMessage(`Deleted tactical preset "${preset.name}" (${preset.id}).`),
-      ],
-    };
+    const deletion = await executeDeletePresetAfterConfirmation(targetId, state.userId);
+    return buildToolResponse(
+      {
+        ok: true,
+        boardMutated: true,
+        action: 'delete_preset',
+        deletedPresetId: deletion.deletedPresetId,
+        presetName: displayTitle,
+      },
+      `Deleted tactical preset "${displayTitle}" (${targetId}).`,
+      {
+        boardMutated: true,
+        toolsUsed: ['delete_preset'],
+      }
+    );
   };
 
   const routeAfterGuardrail = (
@@ -482,7 +506,7 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
       return END;
     }
 
-    if (toolCalls.some((c) => c.name === 'delete_preset')) {
+    if (toolCalls.some((c) => c.name === 'delete_preset' || c.name === 'delete_scenario')) {
       return 'confirm_destructive';
     }
     return 'tools';
@@ -553,11 +577,16 @@ async function formatGraphOutcome(
       presetName: 'Unknown Preset',
     };
 
+    const reply =
+      confirmationPayload.action === 'delete_scenario'
+        ? `Confirm deletion of tactical board "${confirmationPayload.scenarioTitle}" (${confirmationPayload.scenarioId})?`
+        : `Confirm deletion of tactical preset "${confirmationPayload.presetName}" (${confirmationPayload.presetId})?`;
+
     return {
       status: 'needs_confirmation',
       threadId,
       confirmationPayload,
-      reply: `Confirm deletion of tactical preset "${confirmationPayload.presetName}" (${confirmationPayload.presetId})?`,
+      reply,
       activeScenarioId: stateValues.activeScenarioId ?? null,
       boardMutated: Boolean(stateValues.boardMutated),
       domainAllowed: Boolean(stateValues.domainAllowed),

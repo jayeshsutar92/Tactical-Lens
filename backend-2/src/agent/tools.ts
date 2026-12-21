@@ -46,20 +46,20 @@ const teamInputSchema = z.object({
   playerOverrides: z.array(playerOverrideSchema).max(11).optional(),
 });
 
+const matchPhaseEnum = z.enum([
+  'high_press',
+  'mid_block',
+  'low_block',
+  'counter_press',
+  'build_up',
+  'transition',
+  'defensive_transition',
+]);
+
 export const createScenarioToolSchema = z.object({
   title: z.string().min(3).max(255),
   description: z.string().max(1500).optional(),
-  match_phase: z
-    .enum([
-      'high_press',
-      'mid_block',
-      'low_block',
-      'counter_press',
-      'build_up',
-      'transition',
-      'defensive_transition',
-    ])
-    .default('high_press'),
+  match_phase: matchPhaseEnum.default('high_press'),
   tactical_situation: z.string().min(3).max(300),
   attacking_team: teamInputSchema,
   defending_team: teamInputSchema,
@@ -71,6 +71,18 @@ export const createScenarioToolSchema = z.object({
       zone: z.string().max(100).optional(),
     })
     .optional(),
+});
+
+export const updateScenarioToolSchema = z.object({
+  scenarioId: z.string().uuid().optional(),
+  title: z.string().min(3).max(200).optional(),
+  description: z.string().max(1000).optional(),
+  tactical_situation: z.string().min(3).max(250).optional(),
+  match_phase: matchPhaseEnum.optional(),
+});
+
+export const deleteScenarioToolSchema = z.object({
+  scenarioId: z.string().uuid().optional(),
 });
 
 export const updatePlayersAndBallSchema = z.object({
@@ -85,6 +97,8 @@ export const updatePlayersAndBallSchema = z.object({
           name: z.string().min(1).max(80).optional(),
         }),
         changes: z.object({
+          newName: z.string().min(1).max(80).optional(),
+          newJerseyNumber: z.number().int().min(1).max(99).optional(),
           name: z.string().min(1).max(80).optional(),
           number: z.number().int().min(1).max(99).optional(),
           role: z.string().min(1).max(16).optional(),
@@ -342,10 +356,13 @@ export async function executeUpdatePlayersAndBall(
           )
         : current.position;
 
+    const resolvedName = upd.changes.newName?.trim() || upd.changes.name?.trim() || current.name;
+    const resolvedNumber = upd.changes.newJerseyNumber ?? upd.changes.number ?? current.number;
+
     roster[idx] = {
       ...current,
-      name: upd.changes.name?.trim() || current.name,
-      number: upd.changes.number ?? current.number,
+      name: resolvedName,
+      number: resolvedNumber,
       role: upd.changes.role?.trim() || current.role,
       position: nextPosition,
     };
@@ -387,6 +404,76 @@ export async function executeUpdatePlayersAndBall(
     updatedPlayersCount,
     ballPosition: updated.ball_position,
     scenario: updated,
+  };
+}
+
+/**
+ * Pure helper renaming or updating metadata on an existing scenario strictly scoped to `userId`.
+ */
+export async function executeUpdateScenario(
+  input: z.infer<typeof updateScenarioToolSchema>,
+  userId: string,
+  activeScenarioId: string | null
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  activeScenarioId: string;
+  scenario: ScenarioResponse;
+}> {
+  const targetId = input.scenarioId || activeScenarioId;
+  if (!targetId) {
+    throw new Error(
+      'No active scenario ID is available. Create or select a scenario before updating board details.'
+    );
+  }
+
+  const updatePayload: ScenarioUpdateInput = {};
+  if (input.title !== undefined) {
+    updatePayload.title = normalizeDbString(input.title, SCENARIO_TITLE_DB_MAX);
+  }
+  if (input.description !== undefined) {
+    updatePayload.description = normalizeDbString(input.description, SCENARIO_DESCRIPTION_DB_MAX);
+  }
+  if (input.tactical_situation !== undefined) {
+    updatePayload.tactical_situation = normalizeDbString(
+      input.tactical_situation,
+      SCENARIO_SITUATION_DB_MAX
+    );
+  }
+  if (input.match_phase !== undefined) {
+    updatePayload.match_phase = input.match_phase;
+  }
+
+  if (Object.keys(updatePayload).length === 0) {
+    throw new Error('Provide at least one field (title, description, tactical_situation, or match_phase) to update.');
+  }
+
+  const updated = await ScenarioService.updateScenario(targetId, updatePayload, userId);
+
+  return {
+    ok: true,
+    boardMutated: true,
+    activeScenarioId: updated.id,
+    scenario: updated,
+  };
+}
+
+/**
+ * Executes a scenario deletion ONLY after HITL interrupt confirmation has approved it.
+ */
+export async function executeDeleteScenarioAfterConfirmation(
+  scenarioId: string,
+  userId: string
+): Promise<{
+  ok: true;
+  boardMutated: true;
+  deletedScenarioId: string;
+}> {
+  await ScenarioService.deleteScenario(scenarioId, userId);
+  return {
+    ok: true,
+    boardMutated: true,
+    deletedScenarioId: scenarioId,
   };
 }
 
@@ -575,6 +662,56 @@ export function createTacticalAgentTools(context: AgentToolContext) {
     }
   );
 
+  const updateScenarioTool = tool(
+    async (input) => {
+      try {
+        const result = await executeUpdateScenario(
+          input,
+          context.userId,
+          context.getActiveScenarioId()
+        );
+        return JSON.stringify({
+          ok: result.ok,
+          boardMutated: result.boardMutated,
+          activeScenarioId: result.activeScenarioId,
+          title: result.scenario.title,
+          match_phase: result.scenario.match_phase,
+          tactical_situation: result.scenario.tactical_situation,
+        });
+      } catch (err) {
+        return JSON.stringify({
+          ok: false,
+          boardMutated: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'update_scenario',
+      description:
+        'Renames or updates metadata (title, description, tactical_situation, match_phase) on the active scenario (or scenarioId) for the authenticated user.',
+      schema: updateScenarioToolSchema,
+    }
+  );
+
+  const deleteScenarioTool = tool(
+    async () => {
+      // Deletion is strictly routed through confirm_destructive_node (HITL interrupt)
+      // and must never execute directly from ToolNode.
+      return JSON.stringify({
+        ok: false,
+        boardMutated: false,
+        error: 'Human-in-the-loop confirmation is required before deleting a tactical board.',
+      });
+    },
+    {
+      name: 'delete_scenario',
+      description:
+        'Requests deletion of the active tactical board/scenario (or specified scenarioId). Always pauses for explicit human confirmation before deleting.',
+      schema: deleteScenarioToolSchema,
+    }
+  );
+
   const updatePlayersAndBallTool = tool(
     async (input) => {
       try {
@@ -601,7 +738,7 @@ export function createTacticalAgentTools(context: AgentToolContext) {
     {
       name: 'update_players_and_ball',
       description:
-        'Updates specific players (matched by jersey number, role, or name) and/or repositions the ball on the active scenario, clamping all coordinates within [1..104] x [1..67].',
+        'Updates specific players on the active scenario (match by current number, role, or name; set newName, newJerseyNumber, role, or x/y coordinates) and/or repositions the ball within [1..104] x [1..67].',
       schema: updatePlayersAndBallSchema,
     }
   );
@@ -705,6 +842,8 @@ export function createTacticalAgentTools(context: AgentToolContext) {
   return [
     searchTacticalRagTool,
     createScenarioTool,
+    updateScenarioTool,
+    deleteScenarioTool,
     updatePlayersAndBallTool,
     runGeometryAnalysisTool,
     createPresetTool,

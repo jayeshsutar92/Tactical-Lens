@@ -15,6 +15,7 @@ import {
   executeRunGeometryAnalysis,
   executeUpdatePlayersAndBall,
   executeUpdatePreset,
+  executeUpdateScenario,
 } from '../src/agent/tools.js';
 import { createApp } from '../src/app.js';
 import { clampPitchCoordinate } from '../src/data/formations.js';
@@ -654,5 +655,230 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     );
     expect(rateCalls).toBe(1);
     expect(rateLimited.reply).toContain('12s');
+  });
+
+  it('supports update_scenario board renaming with userId ownership enforcement', async () => {
+    const board = await executeCreateScenario(
+      {
+        title: 'Original Board Title',
+        match_phase: 'mid_block',
+        tactical_situation: 'Initial mid-block setup',
+        attacking_team: { name: 'Build-up XI', formation: '4-3-3' },
+        defending_team: { name: 'Block XI', formation: '4-4-2' },
+      },
+      userAId
+    );
+    createdScenarioIds.push(board.activeScenarioId);
+
+    const updated = await executeUpdateScenario(
+      {
+        title: 'Arsenal 4-4-2 Mid-Block Trap',
+        match_phase: 'high_press',
+        tactical_situation:
+          'Aggressive 4-4-2 high press trap funneling opponent centre-back passes straight toward the touchline corridor',
+      },
+      userAId,
+      board.activeScenarioId
+    );
+    expect(updated.boardMutated).toBe(true);
+    expect(updated.scenario.title).toBe('Arsenal 4-4-2 Mid-Block Trap');
+    expect(updated.scenario.match_phase).toBe('high_press');
+    expect(updated.scenario.tactical_situation.length).toBeLessThanOrEqual(100);
+
+    await expect(
+      executeUpdateScenario(
+        {
+          scenarioId: board.activeScenarioId,
+          title: 'Unauthorized Rename',
+        },
+        userBId,
+        board.activeScenarioId
+      )
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('renames a player and updates jersey number via newName/newJerseyNumber without mutating unmentioned coordinates', async () => {
+    const board = await executeCreateScenario(
+      {
+        title: 'Player Rename Board',
+        match_phase: 'high_press',
+        tactical_situation: 'Testing player renaming and jersey reassignment',
+        attacking_team: { name: 'Home XI', formation: '4-3-3' },
+        defending_team: { name: 'Away XI', formation: '4-2-3-1' },
+      },
+      userAId
+    );
+    createdScenarioIds.push(board.activeScenarioId);
+
+    const originalForward = board.scenario.attacking_team.players.find((p) => p.role === 'CF')!;
+    const originalPosition = { ...originalForward.position };
+
+    const renamed = await executeUpdatePlayersAndBall(
+      {
+        playerUpdates: [
+          {
+            team: 'attacking',
+            selector: { name: 'center forward' },
+            changes: {
+              newName: 'Erling Haaland',
+              newJerseyNumber: 9,
+            },
+          },
+          {
+            team: 'defending',
+            selector: { role: 'am' },
+            changes: {
+              newName: 'Martin Odegaard',
+              newJerseyNumber: 8,
+            },
+          },
+        ],
+      },
+      userAId,
+      board.activeScenarioId
+    );
+
+    expect(renamed.updatedPlayersCount).toBe(2);
+    const updatedForward = renamed.scenario.attacking_team.players.find(
+      (p) => p.id === originalForward.id
+    )!;
+    expect(updatedForward.name).toBe('Erling Haaland');
+    expect(updatedForward.number).toBe(9);
+    expect(updatedForward.position).toEqual(originalPosition);
+
+    const updatedAm = renamed.scenario.defending_team.players.find((p) => p.role === 'AM')!;
+    expect(updatedAm.name).toBe('Martin Odegaard');
+    expect(updatedAm.number).toBe(8);
+  });
+
+  it('pauses delete_scenario via HITL interrupt(), keeps board on cancel, and deletes active board on confirm', async () => {
+    const board = await executeCreateScenario(
+      {
+        title: 'Board Scheduled For Deletion',
+        match_phase: 'low_block',
+        tactical_situation: '5-4-1 defensive block scenario',
+        attacking_team: { name: 'Attackers XI', formation: '3-2-4-1' },
+        defending_team: { name: 'Defenders XI', formation: '5-4-1' },
+      },
+      userAId
+    );
+    createdScenarioIds.push(board.activeScenarioId);
+
+    const deleteBoardModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async () =>
+          new AIMessage({
+            content: '',
+            tool_calls: [
+              {
+                id: 'call_delete_scenario_1',
+                name: 'delete_scenario',
+                args: {},
+              },
+            ],
+          }),
+      }),
+      invoke: async () => new AIMessage('Fallback'),
+    };
+
+    // 1. Pauses via interrupt() before deleting
+    const cancelThread = `hitl-scenario-cancel-${Date.now()}`;
+    const pausedTurn = await runTacticalAgentTurn(
+      {
+        message: 'Delete this board',
+        userId: userAId,
+        activeScenarioId: board.activeScenarioId,
+        threadId: cancelThread,
+      },
+      { model: deleteBoardModel }
+    );
+
+    expect(pausedTurn.status).toBe('needs_confirmation');
+    expect(pausedTurn.confirmationPayload).toEqual({
+      action: 'delete_scenario',
+      scenarioId: board.activeScenarioId,
+      scenarioTitle: 'Board Scheduled For Deletion',
+    });
+
+    // Row still exists while paused
+    const [existsPaused] = await db
+      .select()
+      .from(scenarios)
+      .where(eq(scenarios.id, board.activeScenarioId))
+      .limit(1);
+    expect(existsPaused).toBeDefined();
+
+    // 2. Resume with confirmed: false keeps board untouched
+    const cancelRes = await fetch(`${baseUrl}/api/v1/agent/chat/resume`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userAToken}`,
+        Cookie: `csrf_token=${csrfToken}`,
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({
+        threadId: cancelThread,
+        confirmed: false,
+      }),
+    });
+    expect(cancelRes.status).toBe(200);
+    const cancelBody = (await cancelRes.json()) as {
+      status: string;
+      activeScenarioId: string | null;
+      boardMutated: boolean;
+      toolsUsed: string[];
+      reply: string;
+    };
+    expect(cancelBody.status).toBe('completed');
+    expect(cancelBody.boardMutated).toBe(false);
+    expect(cancelBody.activeScenarioId).toBe(board.activeScenarioId);
+    expect(cancelBody.toolsUsed).not.toContain('delete_scenario');
+    expect(cancelBody.reply.toLowerCase()).toContain('cancelled');
+
+    // 3. Cross-user attempt on User A's board is rejected without interrupt/delete
+    const crossThread = `hitl-scenario-cross-${Date.now()}`;
+    const crossResult = await runTacticalAgentTurn(
+      {
+        message: 'Delete this board',
+        userId: userBId,
+        activeScenarioId: board.activeScenarioId,
+        threadId: crossThread,
+      },
+      { model: deleteBoardModel }
+    );
+    expect(crossResult.status).toBe('completed');
+    expect(crossResult.boardMutated).toBe(false);
+
+    // 4. Resume with confirmed: true deletes board, clears activeScenarioId, and records tool
+    const confirmThread = `hitl-scenario-confirm-${Date.now()}`;
+    const secondPause = await runTacticalAgentTurn(
+      {
+        message: 'Delete this active board',
+        userId: userAId,
+        activeScenarioId: board.activeScenarioId,
+        threadId: confirmThread,
+      },
+      { model: deleteBoardModel }
+    );
+    expect(secondPause.status).toBe('needs_confirmation');
+
+    const confirmedTurn = await resumeTacticalAgentTurn({
+      threadId: confirmThread,
+      confirmed: true,
+      userId: userAId,
+    });
+    expect(confirmedTurn.status).toBe('completed');
+    expect(confirmedTurn.boardMutated).toBe(true);
+    expect(confirmedTurn.activeScenarioId).toBeNull();
+    expect(confirmedTurn.toolsUsed).toContain('delete_scenario');
+    expect(confirmedTurn.reply).toContain('Board Scheduled For Deletion');
+
+    const [deletedCheck] = await db
+      .select()
+      .from(scenarios)
+      .where(eq(scenarios.id, board.activeScenarioId))
+      .limit(1);
+    expect(deletedCheck).toBeUndefined();
   });
 });

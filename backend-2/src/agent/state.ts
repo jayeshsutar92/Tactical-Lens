@@ -1,11 +1,17 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { Annotation, messagesStateReducer } from '@langchain/langgraph';
 
-export interface PendingConfirmation {
-  action: 'delete_preset';
-  presetId: string;
-  presetName: string;
-}
+export type PendingConfirmation =
+  | {
+      action: 'delete_preset';
+      presetId: string;
+      presetName: string;
+    }
+  | {
+      action: 'delete_scenario';
+      scenarioId: string;
+      scenarioTitle: string;
+    };
 
 /**
  * Strictly typed LangGraph state contract for TacticalLens agent execution.

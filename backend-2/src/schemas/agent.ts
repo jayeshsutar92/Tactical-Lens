@@ -15,13 +15,22 @@ export const agentResumeRequestSchema = z
   })
   .strict();
 
-export const pendingConfirmationSchema = z
-  .object({
-    action: z.enum(['delete_preset']),
-    presetId: z.string(),
-    presetName: z.string(),
-  })
-  .strict();
+export const pendingConfirmationSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('delete_preset'),
+      presetId: z.string(),
+      presetName: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('delete_scenario'),
+      scenarioId: z.string(),
+      scenarioTitle: z.string(),
+    })
+    .strict(),
+]);
 
 export const agentChatResponseSchema = z
   .object({
