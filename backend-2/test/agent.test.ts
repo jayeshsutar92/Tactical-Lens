@@ -4,6 +4,7 @@ import type { Server } from 'http';
 import { eq, inArray } from 'drizzle-orm';
 import {
   type AgentModelLike,
+  buildAgentSystemPrompt,
   createDefaultGroqModel,
   evaluateFootballDomain,
   resumeTacticalAgentTurn,
@@ -1058,5 +1059,13 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
       updatedPlayers: 1,
       mutated: true,
     });
+  });
+
+  it('instructs the agent system prompt to write conversational coaching prose without Markdown headers or dividers', () => {
+    const prompt = buildAgentSystemPrompt(null);
+    expect(prompt).toContain('NEVER use Markdown headings');
+    expect(prompt).toContain('horizontal rules (`---`)');
+    expect(prompt).toContain('excessive `**bold**`');
+    expect(prompt).toContain('compact table');
   });
 });

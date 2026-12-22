@@ -138,7 +138,7 @@ function getLatestHumanMessageText(messages: BaseMessage[]): string {
   return '';
 }
 
-function buildAgentSystemPrompt(activeScenarioId: string | null): string {
+export function buildAgentSystemPrompt(activeScenarioId: string | null): string {
   return [
     'You are the TacticalLens Football Tactical Intelligence Agent.',
     'You strictly assist with football tactics, formations, player instructions, coaching theory, reusable presets, and TacticalLens 105x68m pitch scenarios.',
@@ -156,6 +156,12 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
     '- Never fabricate player coordinates or spatial distances. If no scenario is active when the user asks to analyze or edit the board, explain clearly or offer to create one first.',
     '- Respond warmly to greetings, small talk, and meta-questions without calling any tools.',
     '- Never mention internal user IDs or raw backend configuration.',
+    '',
+    'Response style & formatting rules:',
+    '- Speak naturally like a football coach chatting in a narrow side drawer: use clear, direct conversational prose in 2-4 short paragraphs or a few clean lines.',
+    '- NEVER use Markdown headings (`#`, `##`, `###`), horizontal rules (`---`), nested bullet trees, or excessive `**bold**` emphasis.',
+    '- Only use a compact table when genuinely helpful for side-by-side comparisons (roles, formations, or drills).',
+    '- Keep replies scannable and offer to build or adjust the tactical board when visualizing would help.',
   ].join('\n');
 }
 
