@@ -165,6 +165,21 @@ export const deletePresetToolSchema = z.object({
   presetId: z.string().uuid(),
 });
 
+export const renamePlayerToolSchema = z.object({
+  scenarioId: z.string().uuid().optional().describe('Optional target scenario UUID override.'),
+  target: z
+    .union([z.string().min(1).max(80), z.number().int().min(1).max(99)])
+    .describe('Current player name, role, or jersey number.'),
+  newName: z.string().trim().min(1).max(80).optional().describe('Updated player name.'),
+  newJerseyNumber: z
+    .number()
+    .int()
+    .min(1)
+    .max(99)
+    .optional()
+    .describe('Updated jersey number (1-99).'),
+});
+
 function applyTeamOverrides(
   players: Player[],
   overrides?: Array<z.infer<typeof playerOverrideSchema>>
@@ -404,6 +419,132 @@ export async function executeUpdatePlayersAndBall(
     updatedPlayersCount,
     ballPosition: updated.ball_position,
     scenario: updated,
+  };
+}
+
+function findPlayerByTarget(
+  attacking: Player[],
+  defending: Player[],
+  target: string | number
+): { team: 'attacking' | 'defending'; index: number } | null {
+  const raw = String(target).trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  const teams: Array<{ team: 'attacking' | 'defending'; roster: Player[] }> = [
+    { team: 'attacking', roster: attacking },
+    { team: 'defending', roster: defending },
+  ];
+
+  // 1. Exact case-insensitive player name
+  for (const { team, roster } of teams) {
+    const idx = roster.findIndex((p) => p.name.trim().toLowerCase() === lower);
+    if (idx !== -1) return { team, index: idx };
+  }
+
+  // 2. Exact case-insensitive tactical role
+  for (const { team, roster } of teams) {
+    const idx = roster.findIndex((p) => p.role.trim().toLowerCase() === lower);
+    if (idx !== -1) return { team, index: idx };
+  }
+
+  // 3. Exact jersey number
+  if (typeof target === 'number' || /^\d+$/.test(raw)) {
+    const num = Number(raw);
+    for (const { team, roster } of teams) {
+      const idx = roster.findIndex((p) => p.number === num);
+      if (idx !== -1) return { team, index: idx };
+    }
+  }
+
+  // 4. Case-insensitive partial name fallback
+  for (const { team, roster } of teams) {
+    const idx = roster.findIndex((p) => p.name.trim().toLowerCase().includes(lower));
+    if (idx !== -1) return { team, index: idx };
+  }
+
+  return null;
+}
+
+/**
+ * Pure helper renaming or renumbering a single player across either team strictly
+ * scoped to `userId` without modifying player coordinates (`x`, `y`).
+ */
+export async function executeRenamePlayer(
+  input: z.infer<typeof renamePlayerToolSchema>,
+  userId: string,
+  activeScenarioId: string | null
+): Promise<{
+  status: 'ok';
+  scenarioId: string;
+  updated: { team: 'attacking' | 'defending'; name: string; number: number };
+  mutated: true;
+}> {
+  if (input.newName === undefined && input.newJerseyNumber === undefined) {
+    throw new Error('Provide newName or newJerseyNumber to rename a player.');
+  }
+
+  const targetId = input.scenarioId || activeScenarioId;
+  if (!targetId) {
+    throw new Error(
+      'No active scenario ID is available. Create or select a scenario before renaming a player.'
+    );
+  }
+
+  const existing = await ScenarioService.getScenarioById(targetId, userId);
+
+  const attackingPlayers = existing.attacking_team.players.map((p) => ({
+    ...p,
+    position: { ...p.position },
+  }));
+  const defendingPlayers = existing.defending_team.players.map((p) => ({
+    ...p,
+    position: { ...p.position },
+  }));
+
+  const match = findPlayerByTarget(attackingPlayers, defendingPlayers, input.target);
+  if (!match) {
+    throw new Error(`No player matching "${input.target}" was found in this scenario.`);
+  }
+
+  const roster = match.team === 'attacking' ? attackingPlayers : defendingPlayers;
+  const current = roster[match.index];
+  const nextName = input.newName?.trim() || current.name;
+  const nextNumber = input.newJerseyNumber ?? current.number;
+
+  // Preserve exact coordinates without any modification
+  roster[match.index] = {
+    ...current,
+    name: nextName,
+    number: nextNumber,
+    position: { ...current.position },
+  };
+
+  const updatePayload: ScenarioUpdateInput =
+    match.team === 'attacking'
+      ? {
+          attacking_team: {
+            ...existing.attacking_team,
+            players: attackingPlayers,
+          },
+        }
+      : {
+          defending_team: {
+            ...existing.defending_team,
+            players: defendingPlayers,
+          },
+        };
+
+  const updated = await ScenarioService.updateScenario(targetId, updatePayload, userId);
+
+  return {
+    status: 'ok',
+    scenarioId: updated.id,
+    updated: {
+      team: match.team,
+      name: nextName,
+      number: nextNumber,
+    },
+    mutated: true,
   };
 }
 
@@ -822,11 +963,36 @@ export function createTacticalAgentTools(context: AgentToolContext) {
     }
   );
 
+  const renamePlayerTool = tool(
+    async (input) => {
+      try {
+        const result = await executeRenamePlayer(
+          input,
+          context.userId,
+          context.getActiveScenarioId()
+        );
+        return JSON.stringify(result);
+      } catch (err) {
+        return JSON.stringify({
+          status: 'error',
+          mutated: false,
+          error: (err as Error).message,
+        });
+      }
+    },
+    {
+      name: 'rename_player',
+      description: 'Rename or renumber a player without moving them.',
+      schema: renamePlayerToolSchema,
+    }
+  );
+
   return [
     searchTacticalRagTool,
     createScenarioTool,
     updateScenarioTool,
     deleteScenarioTool,
+    renamePlayerTool,
     updatePlayersAndBallTool,
     runGeometryAnalysisTool,
     createPresetTool,

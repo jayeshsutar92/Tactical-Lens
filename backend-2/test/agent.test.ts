@@ -17,6 +17,7 @@ import {
   createTacticalAgentTools,
   executeCreatePreset,
   executeCreateScenario,
+  executeRenamePlayer,
   executeRunGeometryAnalysis,
   executeUpdatePlayersAndBall,
   executeUpdatePreset,
@@ -1012,7 +1013,7 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
       getActiveScenarioId: () => activeId,
     });
 
-    expect(tools).toHaveLength(9);
+    expect(tools).toHaveLength(10);
     for (const boundTool of tools) {
       const wordCount = boundTool.description.trim().split(/\s+/).length;
       expect(wordCount).toBeLessThanOrEqual(10);
@@ -1067,5 +1068,88 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     expect(prompt).toContain('horizontal rules (`---`)');
     expect(prompt).toContain('excessive `**bold**`');
     expect(prompt).toContain('compact table');
+  });
+
+  it('rename_player updates name and jersey without altering coordinates, enforces ownership, and records toolsUsed', async () => {
+    const created = await executeCreateScenario(
+      {
+        title: 'Rename Player Tool Board',
+        match_phase: 'high_press',
+        tactical_situation: 'Pressing setup before rename',
+        attacking_team: { name: 'Home XI', formation: '4-3-3' },
+        defending_team: { name: 'Away XI', formation: '4-2-3-1' },
+      },
+      userAId
+    );
+    createdScenarioIds.push(created.activeScenarioId);
+
+    const originalNine = created.scenario.attacking_team.players.find((p) => p.number === 9)!;
+    const originalPosition = { ...originalNine.position };
+
+    // Cross-user rename attempt must fail with ForbiddenError
+    await expect(
+      executeRenamePlayer(
+        {
+          scenarioId: created.activeScenarioId,
+          target: 9,
+          newName: 'Hijacked Name',
+        },
+        userBId,
+        created.activeScenarioId
+      )
+    ).rejects.toThrow(ForbiddenError);
+
+    // Run through graph so toolsUsed and boardMutated are verified end-to-end
+    let step = 0;
+    const mockModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async () => {
+          step++;
+          if (step === 1) {
+            return new AIMessage({
+              content: '',
+              tool_calls: [
+                {
+                  id: 'call_rename_1',
+                  name: 'rename_player',
+                  args: {
+                    target: 'cf',
+                    newName: 'Viktor Gyokeres',
+                    newJerseyNumber: 9,
+                  },
+                },
+              ],
+            });
+          }
+          return new AIMessage('Renamed your #9 striker to Viktor Gyokeres cleanly.');
+        },
+      }),
+      invoke: async () => new AIMessage('Unused'),
+    };
+
+    const turn = await runTacticalAgentTurn(
+      {
+        message: 'Rename our CF to Viktor Gyokeres wearing #9.',
+        userId: userAId,
+        activeScenarioId: created.activeScenarioId,
+      },
+      { model: mockModel }
+    );
+
+    expect(turn.domainAllowed).toBe(true);
+    expect(turn.boardMutated).toBe(true);
+    expect(turn.toolsUsed).toEqual(['rename_player']);
+
+    // Verify coordinates remained identical in PostgreSQL
+    const [row] = await db
+      .select()
+      .from(scenarios)
+      .where(eq(scenarios.id, created.activeScenarioId))
+      .limit(1);
+    const updatedPlayers = (row.attacking_team as { players: Array<{ id: string; name: string; number: number; position: { x: number; y: number } }> }).players;
+    const renamed = updatedPlayers.find((p) => p.id === originalNine.id)!;
+    expect(renamed.name).toBe('Viktor Gyokeres');
+    expect(renamed.number).toBe(9);
+    expect(renamed.position).toEqual(originalPosition);
   });
 });

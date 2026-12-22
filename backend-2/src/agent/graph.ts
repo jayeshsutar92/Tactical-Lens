@@ -150,6 +150,7 @@ export function buildAgentSystemPrompt(activeScenarioId: string | null): string 
     '- Call `search_tactical_rag` when coaching doctrine, tactical theory, or training concepts add authoritative value.',
     '- Call `create_scenario` when the user asks to create/set up a new tactical board or match matchup. Keep `tactical_situation` concise (under 150 characters), `title` under 120 characters, and `description` under 500 characters.',
     '- Call `update_scenario` when the user asks to rename the active board or update its `title`, `description`, `tactical_situation`, or `match_phase`.',
+    '- Call `rename_player` when changing only a player name or jersey number without moving coordinates.',
     '- Call `update_players_and_ball` when the user asks to rename players (`newName`), change jersey numbers (`newJerseyNumber`), update roles, move players (`x`, `y`), or move the ball on the active scenario.',
     '- Call `run_geometry_analysis` BEFORE citing any player distances, passing lanes, cover shadows, compactness dimensions, or Zone 14 density metrics for a scenario.',
     '- Call `create_preset`, `update_preset`, `delete_preset`, or `delete_scenario` to manage presets or delete a board (`delete_preset` and `delete_scenario` trigger confirmation automatically; call them alone).',
@@ -410,6 +411,11 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
         }
         if (typeof parsed.activeScenarioId === 'string' && parsed.activeScenarioId.length > 0) {
           trackedScenarioId = parsed.activeScenarioId;
+        } else if (
+          typeof parsed.scenarioId === 'string' &&
+          parsed.scenarioId.length > 0
+        ) {
+          trackedScenarioId = parsed.scenarioId;
         } else if (
           (msg.name === 'create_scenario' ||
             msg.name === 'update_scenario' ||
