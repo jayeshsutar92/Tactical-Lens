@@ -164,18 +164,18 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
  */
 export function createDefaultGroqModel(): ChatGroq {
   if (
-    !config.groqApiKey ||
-    config.groqApiKey.trim() === '' ||
-    config.groqApiKey.startsWith('your_')
+    !config.groqAgentApiKey ||
+    config.groqAgentApiKey.trim() === '' ||
+    config.groqAgentApiKey.startsWith('your_')
   ) {
     throw new ConfigurationError(
-      'GROQ_API_KEY is not configured. Set a valid key to use the TacticalLens AI agent.'
+      'GROQ_API_KEY_1 is not configured. Set a valid key to use the TacticalLens AI agent.'
     );
   }
 
   return new ChatGroq({
-    apiKey: config.groqApiKey,
-    model: config.groqAgentModel || 'openai/gpt-oss-20b',
+    apiKey: config.groqAgentApiKey,
+    model: config.groqAgentModel || 'openai/gpt-oss-120b',
     temperature: 0.2,
     maxTokens: 2048,
     maxRetries: 1,

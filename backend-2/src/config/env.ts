@@ -39,9 +39,11 @@ export const config = {
   databaseUrl: sanitizeDatabaseUrl(process.env.DATABASE_URL),
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
   logLevel: process.env.LOG_LEVEL || 'info',
-  groqApiKey: process.env.GROQ_API_KEY || '',
+  groqApiKey: process.env.GROQ_API_KEY_0 || process.env.GROQ_API_KEY || '',
+  groqAnalysisApiKey: process.env.GROQ_API_KEY_0 || process.env.GROQ_API_KEY || '',
+  groqAgentApiKey: process.env.GROQ_API_KEY_1 || process.env.GROQ_API_KEY || '',
   groqModel: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
-  groqAgentModel: process.env.GROQ_AGENT_MODEL || 'openai/gpt-oss-20b',
+  groqAgentModel: process.env.GROQ_AGENT_MODEL || 'openai/gpt-oss-120b',
   groqTimeoutMs: parseInt(process.env.GROQ_TIMEOUT_MS || '30000', 10),
   groqMaxRetries: parseInt(process.env.GROQ_MAX_RETRIES || '3', 10),
   embeddingModel: process.env.EMBEDDING_MODEL || 'Xenova/bge-small-en-v1.5',
@@ -73,8 +75,11 @@ export function validateProductionConfig(targetEnv = process.env.NODE_ENV): void
     if (!process.env.DATABASE_URL || process.env.DATABASE_URL.trim() === '') {
       missing.push('DATABASE_URL');
     }
-    if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY.trim() === '') {
-      missing.push('GROQ_API_KEY');
+    if (!(process.env.GROQ_API_KEY_0 || process.env.GROQ_API_KEY || '').trim()) {
+      missing.push('GROQ_API_KEY_0');
+    }
+    if (!(process.env.GROQ_API_KEY_1 || process.env.GROQ_API_KEY || '').trim()) {
+      missing.push('GROQ_API_KEY_1');
     }
     if (!process.env.ADMIN_SEED_SECRET || process.env.ADMIN_SEED_SECRET.trim() === '') {
       missing.push('ADMIN_SEED_SECRET');

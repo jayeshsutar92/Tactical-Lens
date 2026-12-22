@@ -941,17 +941,22 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
-  it('routes LangGraph agent model to openai/gpt-oss-20b and trims router context to at most 6 recent messages', async () => {
-    expect(config.groqAgentModel).toBe('openai/gpt-oss-20b');
+  it('routes LangGraph agent model to GROQ_API_KEY_1 on openai/gpt-oss-120b and trims router context to at most 6 recent messages', async () => {
+    expect(config.groqAgentModel).toBe('openai/gpt-oss-120b');
     expect(config.groqModel).toBe('openai/gpt-oss-120b');
 
-    const originalApiKey = config.groqApiKey;
-    config.groqApiKey = originalApiKey && !originalApiKey.startsWith('your_') ? originalApiKey : 'gsk_test_dummy_key';
+    const mutableConfig = config as { groqAgentApiKey: string; groqAnalysisApiKey: string };
+    const originalAgentApiKey = mutableConfig.groqAgentApiKey;
+    mutableConfig.groqAgentApiKey =
+      originalAgentApiKey && !originalAgentApiKey.startsWith('your_')
+        ? originalAgentApiKey
+        : 'gsk_test_dummy_agent_key_1';
     try {
       const agentModel = createDefaultGroqModel();
-      expect(agentModel.model).toBe('openai/gpt-oss-20b');
+      expect(agentModel.model).toBe('openai/gpt-oss-120b');
+      expect(agentModel.apiKey).toBe(mutableConfig.groqAgentApiKey);
     } finally {
-      config.groqApiKey = originalApiKey;
+      mutableConfig.groqAgentApiKey = originalAgentApiKey;
     }
 
     // Verify trimAgentMessages strips orphaned leading ToolMessage if slice hits mid-tool-call

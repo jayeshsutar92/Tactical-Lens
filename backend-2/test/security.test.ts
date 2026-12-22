@@ -393,12 +393,14 @@ describe('Security Controls: Production Environment Secret Validation', () => {
     try {
       delete process.env.DATABASE_URL;
       delete process.env.GROQ_API_KEY;
+      delete process.env.GROQ_API_KEY_0;
+      delete process.env.GROQ_API_KEY_1;
       delete process.env.ADMIN_SEED_SECRET;
       delete process.env.JWT_SECRET;
       delete process.env.JWT_REFRESH_SECRET;
 
       expect(() => validateProductionConfig('production')).toThrow(
-        /Missing required production environment variables: DATABASE_URL, GROQ_API_KEY, ADMIN_SEED_SECRET, JWT_SECRET, JWT_REFRESH_SECRET/
+        /Missing required production environment variables: DATABASE_URL, GROQ_API_KEY_0, GROQ_API_KEY_1, ADMIN_SEED_SECRET, JWT_SECRET, JWT_REFRESH_SECRET/
       );
     } finally {
       process.env = origEnv;
@@ -409,10 +411,13 @@ describe('Security Controls: Production Environment Secret Validation', () => {
     const origEnv = { ...process.env };
     try {
       process.env.DATABASE_URL = 'postgresql://user:pass@host:5432/db';
-      process.env.GROQ_API_KEY = 'gsk_valid_key';
+      process.env.GROQ_API_KEY_0 = 'gsk_valid_key_0';
+      process.env.GROQ_API_KEY_1 = 'gsk_valid_key_1';
       process.env.ADMIN_SEED_SECRET = 'seed_secret_123';
       process.env.JWT_SECRET = 'prod_jwt_secret_key_12345';
       process.env.JWT_REFRESH_SECRET = 'prod_jwt_refresh_secret_key_67890';
+      process.env.BREVO_API_KEY = 'xkeysib-valid-brevo-key';
+      process.env.BREVO_SENDER_EMAIL = 'noreply@tacticallens.io';
 
       expect(() => validateProductionConfig('production')).not.toThrow();
     } finally {

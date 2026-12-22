@@ -8,15 +8,19 @@ let _groqClient: Groq | null = null;
 
 export function getGroqClient(): Groq {
   if (!_groqClient) {
-    if (!config.groqApiKey || config.groqApiKey.trim() === '' || config.groqApiKey.startsWith('your_')) {
+    if (
+      !config.groqAnalysisApiKey ||
+      config.groqAnalysisApiKey.trim() === '' ||
+      config.groqAnalysisApiKey.startsWith('your_')
+    ) {
       throw new ConfigurationError(
-        'GROQ_API_KEY is not configured. Please set a valid key in your environment or .env file.'
+        'GROQ_API_KEY_0 is not configured. Please set a valid key in your environment or .env file.'
       );
     }
 
     try {
       _groqClient = new Groq({
-        apiKey: config.groqApiKey,
+        apiKey: config.groqAnalysisApiKey,
         timeout: config.groqTimeoutMs,
       });
     } catch (err: any) {
