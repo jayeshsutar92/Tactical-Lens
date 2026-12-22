@@ -1,13 +1,16 @@
-import { AIMessage } from '@langchain/core/messages';
+import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Server } from 'http';
 import { eq, inArray } from 'drizzle-orm';
 import {
   type AgentModelLike,
+  createDefaultGroqModel,
   evaluateFootballDomain,
   resumeTacticalAgentTurn,
   runTacticalAgentTurn,
+  trimAgentMessages,
 } from '../src/agent/graph.js';
+import { config } from '../src/config/env.js';
 import {
   createScenarioToolSchema,
   executeCreatePreset,
@@ -923,5 +926,63 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     expect(iplBlocked.boardMutated).toBe(false);
     expect(iplBlocked.toolsUsed).toEqual([]);
     expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it('routes LangGraph agent model to openai/gpt-oss-20b and trims router context to at most 6 recent messages', async () => {
+    expect(config.groqAgentModel).toBe('openai/gpt-oss-20b');
+    expect(config.groqModel).toBe('openai/gpt-oss-120b');
+
+    const originalApiKey = config.groqApiKey;
+    config.groqApiKey = originalApiKey && !originalApiKey.startsWith('your_') ? originalApiKey : 'gsk_test_dummy_key';
+    try {
+      const agentModel = createDefaultGroqModel();
+      expect(agentModel.model).toBe('openai/gpt-oss-20b');
+    } finally {
+      config.groqApiKey = originalApiKey;
+    }
+
+    // Verify trimAgentMessages strips orphaned leading ToolMessage if slice hits mid-tool-call
+    const orphanSlice = trimAgentMessages(
+      [
+        new HumanMessage('Turn 1'),
+        new AIMessage({ content: '', tool_calls: [{ id: 'tc_1', name: 'search_tactical_rag', args: {} }] }),
+        new ToolMessage({ content: '{}', tool_call_id: 'tc_1', name: 'search_tactical_rag' }),
+        new HumanMessage('Turn 2'),
+        new AIMessage('Answer 2'),
+        new HumanMessage('Turn 3'),
+        new AIMessage('Answer 3'),
+        new HumanMessage('Turn 4'),
+      ],
+      6
+    );
+    expect(orphanSlice.length).toBeLessThanOrEqual(6);
+    expect(orphanSlice[0]?._getType()).not.toBe('tool');
+
+    // Run 4 multi-turn football queries on the same thread (8 messages in MemorySaver)
+    // and assert router_agent_node receives SystemMessage + at most 6 recent messages (<= 7).
+    const observedBatchLengths: number[] = [];
+    const threadId = `trim-thread-${Date.now()}`;
+    const mockModel: AgentModelLike = {
+      bindTools: () => ({
+        invoke: async (messages) => {
+          observedBatchLengths.push((messages as BaseMessage[]).length);
+          return new AIMessage('Tactical principle acknowledged.');
+        },
+      }),
+      invoke: async () => new AIMessage('Unused'),
+    };
+
+    for (let i = 1; i <= 4; i++) {
+      await runTacticalAgentTurn(
+        {
+          message: `Explain pressing trap variation ${i} in a 4-3-3`,
+          userId: userAId,
+          threadId,
+        },
+        { model: mockModel }
+      );
+    }
+
+    expect(observedBatchLengths).toEqual([2, 4, 6, 7]);
   });
 });

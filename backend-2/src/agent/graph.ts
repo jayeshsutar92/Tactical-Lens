@@ -159,7 +159,10 @@ function buildAgentSystemPrompt(activeScenarioId: string | null): string {
   ].join('\n');
 }
 
-function createDefaultGroqModel(): ChatGroq {
+/**
+ * Instantiates the Groq chat model dedicated to LangGraph agent routing/execution.
+ */
+export function createDefaultGroqModel(): ChatGroq {
   if (
     !config.groqApiKey ||
     config.groqApiKey.trim() === '' ||
@@ -172,11 +175,27 @@ function createDefaultGroqModel(): ChatGroq {
 
   return new ChatGroq({
     apiKey: config.groqApiKey,
-    model: config.groqModel,
+    model: config.groqAgentModel || 'openai/gpt-oss-20b',
     temperature: 0.2,
     maxTokens: 2048,
     maxRetries: 1,
   });
+}
+
+/**
+ * Trims conversation history passed to the LangGraph LLM down to the most recent
+ * `maxMessages` turns while stripping any orphaned leading ToolMessage whose
+ * preceding assistant tool_call fell outside the window.
+ */
+export function trimAgentMessages(messages: BaseMessage[], maxMessages = 6): BaseMessage[] {
+  const recent = messages.slice(-Math.max(1, maxMessages));
+  while (
+    recent.length > 0 &&
+    (recent[0] instanceof ToolMessage || recent[0]._getType() === 'tool')
+  ) {
+    recent.shift();
+  }
+  return recent;
 }
 
 function isToolUseFailedError(err: unknown): boolean {
@@ -296,13 +315,14 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     });
 
     const systemMessage = new SystemMessage(buildAgentSystemPrompt(state.activeScenarioId));
+    const trimmedMessages = trimAgentMessages(state.messages, 6);
     const runnable =
       state.toolsUsed.length < maxToolIterations && typeof baseModel.bindTools === 'function'
         ? baseModel.bindTools(tools)
         : baseModel;
 
     try {
-      const response = await runnable.invoke([systemMessage, ...state.messages]);
+      const response = await runnable.invoke([systemMessage, ...trimmedMessages]);
       return { messages: [response] };
     } catch (err) {
       if (err instanceof ConfigurationError) throw err;
@@ -319,7 +339,7 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
         try {
           const retryResponse = await runnable.invoke([
             systemMessage,
-            ...state.messages,
+            ...trimmedMessages,
             retryInstruction,
           ]);
           return { messages: [retryResponse] };
