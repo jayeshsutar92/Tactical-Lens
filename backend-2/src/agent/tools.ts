@@ -626,8 +626,7 @@ export function createTacticalAgentTools(context: AgentToolContext) {
     },
     {
       name: 'search_tactical_rag',
-      description:
-        'Searches PostgreSQL pgvector (Xenova/bge-small-en-v1.5 384-dim embeddings) for football coaching principles, pressing traps, cover shadows, formations, and low-block theory.',
+      description: 'Search football tactical theory and coaching doctrine.',
       schema: searchRagSchema,
     }
   );
@@ -637,27 +636,22 @@ export function createTacticalAgentTools(context: AgentToolContext) {
       try {
         const result = await executeCreateScenario(input, context.userId);
         return JSON.stringify({
-          ok: result.ok,
-          boardMutated: result.boardMutated,
-          activeScenarioId: result.activeScenarioId,
+          status: 'ok',
+          id: result.activeScenarioId,
           title: result.scenario.title,
-          match_phase: result.scenario.match_phase,
-          attacking_formation: result.scenario.attacking_team.formation,
-          defending_formation: result.scenario.defending_team.formation,
-          ball_position: result.scenario.ball_position,
+          mutated: true,
         });
       } catch (err) {
         return JSON.stringify({
-          ok: false,
-          boardMutated: false,
+          status: 'error',
+          mutated: false,
           error: (err as Error).message,
         });
       }
     },
     {
       name: 'create_scenario',
-      description:
-        'Creates and saves a new 105x68m football tactical scenario for the authenticated user using preset formations (4-3-3, 4-2-3-1, 4-4-2, 3-2-4-1, 3-5-2, 5-3-2, 5-4-1, 4-1-4-1, 3-4-3, or Custom) and clamped pitch coordinates [1..104] x [1..67].',
+      description: 'Create and save a 105x68m tactical scenario.',
       schema: createScenarioToolSchema,
     }
   );
@@ -671,25 +665,22 @@ export function createTacticalAgentTools(context: AgentToolContext) {
           context.getActiveScenarioId()
         );
         return JSON.stringify({
-          ok: result.ok,
-          boardMutated: result.boardMutated,
-          activeScenarioId: result.activeScenarioId,
+          status: 'ok',
+          id: result.activeScenarioId,
           title: result.scenario.title,
-          match_phase: result.scenario.match_phase,
-          tactical_situation: result.scenario.tactical_situation,
+          mutated: true,
         });
       } catch (err) {
         return JSON.stringify({
-          ok: false,
-          boardMutated: false,
+          status: 'error',
+          mutated: false,
           error: (err as Error).message,
         });
       }
     },
     {
       name: 'update_scenario',
-      description:
-        'Renames or updates metadata (title, description, tactical_situation, match_phase) on the active scenario (or scenarioId) for the authenticated user.',
+      description: 'Update scenario title, description, situation, or phase.',
       schema: updateScenarioToolSchema,
     }
   );
@@ -699,15 +690,14 @@ export function createTacticalAgentTools(context: AgentToolContext) {
       // Deletion is strictly routed through confirm_destructive_node (HITL interrupt)
       // and must never execute directly from ToolNode.
       return JSON.stringify({
-        ok: false,
-        boardMutated: false,
-        error: 'Human-in-the-loop confirmation is required before deleting a tactical board.',
+        status: 'error',
+        mutated: false,
+        error: 'Human confirmation required before deleting a scenario.',
       });
     },
     {
       name: 'delete_scenario',
-      description:
-        'Requests deletion of the active tactical board/scenario (or specified scenarioId). Always pauses for explicit human confirmation before deleting.',
+      description: 'Delete a user scenario after human confirmation.',
       schema: deleteScenarioToolSchema,
     }
   );
@@ -721,24 +711,23 @@ export function createTacticalAgentTools(context: AgentToolContext) {
           context.getActiveScenarioId()
         );
         return JSON.stringify({
-          ok: result.ok,
-          boardMutated: result.boardMutated,
-          activeScenarioId: result.activeScenarioId,
-          updatedPlayersCount: result.updatedPlayersCount,
-          ballPosition: result.ballPosition,
+          status: 'ok',
+          id: result.activeScenarioId,
+          title: result.scenario.title,
+          updatedPlayers: result.updatedPlayersCount,
+          mutated: true,
         });
       } catch (err) {
         return JSON.stringify({
-          ok: false,
-          boardMutated: false,
+          status: 'error',
+          mutated: false,
           error: (err as Error).message,
         });
       }
     },
     {
       name: 'update_players_and_ball',
-      description:
-        'Updates specific players on the active scenario (match by current number, role, or name; set newName, newJerseyNumber, role, or x/y coordinates) and/or repositions the ball within [1..104] x [1..67].',
+      description: 'Move, rename, renumber players or move ball.',
       schema: updatePlayersAndBallSchema,
     }
   );
@@ -754,15 +743,14 @@ export function createTacticalAgentTools(context: AgentToolContext) {
         return JSON.stringify(result);
       } catch (err) {
         return JSON.stringify({
-          ok: false,
+          status: 'error',
           error: (err as Error).message,
         });
       }
     },
     {
       name: 'run_geometry_analysis',
-      description:
-        'Runs the deterministic 105x68m TacticalEngine spatial geometry pipeline on the active scenario to calculate verified ball-carrier distance, pressing vectors, cover shadows, passing lanes, compactness, and Zone 14 density.',
+      description: 'Compute deterministic 105x68m geometry and passing lanes.',
       schema: runGeometryAnalysisSchema,
     }
   );
@@ -772,24 +760,22 @@ export function createTacticalAgentTools(context: AgentToolContext) {
       try {
         const result = await executeCreatePreset(input, context.userId);
         return JSON.stringify({
-          ok: result.ok,
-          boardMutated: result.boardMutated,
-          presetId: result.preset.id,
-          name: result.preset.name,
-          formation: result.preset.formation,
+          status: 'ok',
+          id: result.preset.id,
+          title: result.preset.name,
+          mutated: true,
         });
       } catch (err) {
         return JSON.stringify({
-          ok: false,
-          boardMutated: false,
+          status: 'error',
+          mutated: false,
           error: (err as Error).message,
         });
       }
     },
     {
       name: 'create_preset',
-      description:
-        'Saves a reusable tactical preset (name, formation, clamped 105x68m player coordinates, jersey numbers, and ball position) owned exclusively by the current user.',
+      description: 'Save a reusable user 105x68m tactical preset.',
       schema: createPresetToolSchema,
     }
   );
@@ -799,24 +785,22 @@ export function createTacticalAgentTools(context: AgentToolContext) {
       try {
         const result = await executeUpdatePreset(input, context.userId);
         return JSON.stringify({
-          ok: result.ok,
-          boardMutated: result.boardMutated,
-          presetId: result.preset.id,
-          name: result.preset.name,
-          formation: result.preset.formation,
+          status: 'ok',
+          id: result.preset.id,
+          title: result.preset.name,
+          mutated: true,
         });
       } catch (err) {
         return JSON.stringify({
-          ok: false,
-          boardMutated: false,
+          status: 'error',
+          mutated: false,
           error: (err as Error).message,
         });
       }
     },
     {
       name: 'update_preset',
-      description:
-        'Renames or updates an existing user-owned tactical preset after verifying ownership.',
+      description: 'Rename or update a user tactical preset.',
       schema: updatePresetToolSchema,
     }
   );
@@ -826,15 +810,14 @@ export function createTacticalAgentTools(context: AgentToolContext) {
       // Deletion is strictly routed through confirm_destructive_node (HITL interrupt)
       // and must never execute directly from ToolNode.
       return JSON.stringify({
-        ok: false,
-        boardMutated: false,
-        error: 'Human-in-the-loop confirmation is required before deleting a tactical preset.',
+        status: 'error',
+        mutated: false,
+        error: 'Human confirmation required before deleting a preset.',
       });
     },
     {
       name: 'delete_preset',
-      description:
-        'Requests deletion of a user-owned tactical preset by UUID. Always pauses for explicit human confirmation before deleting.',
+      description: 'Delete a user preset after human confirmation.',
       schema: deletePresetToolSchema,
     }
   );

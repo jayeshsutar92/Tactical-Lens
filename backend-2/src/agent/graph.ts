@@ -280,28 +280,35 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
   ): Promise<Partial<TacticalAgentStateType>> => {
     const latestText = getLatestHumanMessageText(state.messages);
     const allowed = evaluateFootballDomain(latestText, Boolean(state.activeScenarioId));
+
+    if (!allowed) {
+      return {
+        domainAllowed: false,
+        boardMutated: false,
+        toolsUsed: [],
+        pendingConfirmation: null,
+        messages: [new AIMessage(OFF_TOPIC_REPLY)],
+      };
+    }
+
+    if (
+      isConversationalOpenerOrFormality(latestText) &&
+      !FOOTBALL_DOMAIN_PATTERN.test(latestText)
+    ) {
+      return {
+        domainAllowed: true,
+        boardMutated: false,
+        toolsUsed: [],
+        pendingConfirmation: null,
+        messages: [new AIMessage(buildConversationalReply(latestText))],
+      };
+    }
+
     return {
-      domainAllowed: allowed,
+      domainAllowed: true,
       boardMutated: false,
       toolsUsed: [],
       pendingConfirmation: null,
-    };
-  };
-
-  const offTopicRedirectNode = async (): Promise<Partial<TacticalAgentStateType>> => {
-    return {
-      domainAllowed: false,
-      messages: [new AIMessage(OFF_TOPIC_REPLY)],
-    };
-  };
-
-  const greetingReplyNode = async (
-    state: TacticalAgentStateType
-  ): Promise<Partial<TacticalAgentStateType>> => {
-    const latestText = getLatestHumanMessageText(state.messages);
-    return {
-      domainAllowed: true,
-      messages: [new AIMessage(buildConversationalReply(latestText))],
     };
   };
 
@@ -392,11 +399,19 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
       const parsed = parseJsonSafe(msg.content);
       if (parsed) {
         lastToolResult = parsed;
-        if (parsed.boardMutated === true) {
+        if (parsed.mutated === true || parsed.boardMutated === true) {
           mutated = true;
         }
         if (typeof parsed.activeScenarioId === 'string' && parsed.activeScenarioId.length > 0) {
           trackedScenarioId = parsed.activeScenarioId;
+        } else if (
+          (msg.name === 'create_scenario' ||
+            msg.name === 'update_scenario' ||
+            msg.name === 'update_players_and_ball') &&
+          typeof parsed.id === 'string' &&
+          parsed.id.length > 0
+        ) {
+          trackedScenarioId = parsed.id;
         }
       }
     }
@@ -509,9 +524,10 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     if (!isConfirmed) {
       return buildToolResponse(
         {
-          ok: false,
-          cancelled: true,
-          ...confirmationPayload,
+          status: 'cancelled',
+          id: targetId,
+          title: displayTitle,
+          mutated: false,
         },
         `Deletion cancelled. Your ${entityLabel} "${displayTitle}" was kept untouched.`
       );
@@ -521,11 +537,10 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
       const deletion = await executeDeleteScenarioAfterConfirmation(targetId, state.userId);
       return buildToolResponse(
         {
-          ok: true,
-          boardMutated: true,
-          action: 'delete_scenario',
-          deletedScenarioId: deletion.deletedScenarioId,
-          scenarioTitle: displayTitle,
+          status: 'ok',
+          id: deletion.deletedScenarioId,
+          title: displayTitle,
+          mutated: true,
         },
         `Deleted tactical board "${displayTitle}" (${targetId}).`,
         {
@@ -539,11 +554,10 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
     const deletion = await executeDeletePresetAfterConfirmation(targetId, state.userId);
     return buildToolResponse(
       {
-        ok: true,
-        boardMutated: true,
-        action: 'delete_preset',
-        deletedPresetId: deletion.deletedPresetId,
-        presetName: displayTitle,
+        status: 'ok',
+        id: deletion.deletedPresetId,
+        title: displayTitle,
+        mutated: true,
       },
       `Deleted tactical preset "${displayTitle}" (${targetId}).`,
       {
@@ -555,13 +569,13 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
 
   const routeAfterGuardrail = (
     state: TacticalAgentStateType
-  ): 'greeting_reply' | 'router_agent' | 'off_topic_redirect' => {
+  ): 'router_agent' | typeof END => {
     if (!state.domainAllowed) {
-      return 'off_topic_redirect';
+      return END;
     }
-    const latestText = getLatestHumanMessageText(state.messages);
-    if (isConversationalOpenerOrFormality(latestText) && !FOOTBALL_DOMAIN_PATTERN.test(latestText)) {
-      return 'greeting_reply';
+    const lastMsg = state.messages[state.messages.length - 1];
+    if (lastMsg instanceof AIMessage || lastMsg?._getType() === 'ai') {
+      return END;
     }
     return 'router_agent';
   };
@@ -586,19 +600,14 @@ export function createTacticalAgentGraph(options: TacticalGraphOptions = {}) {
 
   const graph = new StateGraph(TacticalAgentState)
     .addNode('guardrail', guardrailNode)
-    .addNode('off_topic_redirect', offTopicRedirectNode)
-    .addNode('greeting_reply', greetingReplyNode)
     .addNode('router_agent', routerAgentNode)
     .addNode('tools', toolsNode)
     .addNode('confirm_destructive', confirmDestructiveNode)
     .addEdge(START, 'guardrail')
     .addConditionalEdges('guardrail', routeAfterGuardrail, {
-      greeting_reply: 'greeting_reply',
       router_agent: 'router_agent',
-      off_topic_redirect: 'off_topic_redirect',
+      [END]: END,
     })
-    .addEdge('greeting_reply', END)
-    .addEdge('off_topic_redirect', END)
     .addConditionalEdges('router_agent', routeAfterRouter, {
       confirm_destructive: 'confirm_destructive',
       tools: 'tools',

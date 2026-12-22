@@ -13,6 +13,7 @@ import {
 import { config } from '../src/config/env.js';
 import {
   createScenarioToolSchema,
+  createTacticalAgentTools,
   executeCreatePreset,
   executeCreateScenario,
   executeRunGeometryAnalysis,
@@ -893,12 +894,24 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     };
 
     const allowedOpeners = [
+      'hi',
+      'hello',
       'Hello there',
+      'hey',
       'hey there',
       'hello ai',
+      'good morning',
+      'good afternoon',
+      'good evening',
       'how are you?',
-      'thanks',
+      'who are you?',
       'what can you do?',
+      'thanks',
+      'thank you',
+      'ok',
+      'got it',
+      'bye',
+      'goodbye',
     ];
 
     for (const msg of allowedOpeners) {
@@ -984,5 +997,61 @@ describe('LangGraph Tactical Agent, Football Guardrail & Scenario Tools', () => 
     }
 
     expect(observedBatchLengths).toEqual([2, 4, 6, 7]);
+  });
+
+  it('keeps all tool descriptions <= 10 words and returns compact mutation confirmations without player arrays', async () => {
+    let activeId: string | null = null;
+    const tools = createTacticalAgentTools({
+      userId: userAId,
+      getActiveScenarioId: () => activeId,
+    });
+
+    expect(tools).toHaveLength(9);
+    for (const boundTool of tools) {
+      const wordCount = boundTool.description.trim().split(/\s+/).length;
+      expect(wordCount).toBeLessThanOrEqual(10);
+    }
+
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    const createPayload = JSON.parse(
+      (await byName.create_scenario.invoke({
+        title: 'Compact Output Board',
+        match_phase: 'high_press',
+        tactical_situation: 'Compact high press shape',
+        attacking_team: { name: 'Build-up XI', formation: '4-3-3' },
+        defending_team: { name: 'Press XI', formation: '4-2-3-1' },
+      })) as string
+    ) as Record<string, unknown>;
+
+    expect(createPayload.status).toBe('ok');
+    expect(createPayload.mutated).toBe(true);
+    expect(typeof createPayload.id).toBe('string');
+    expect(createPayload.title).toBe('Compact Output Board');
+    expect(createPayload.attacking_team).toBeUndefined();
+    expect(createPayload.defending_team).toBeUndefined();
+    expect(createPayload.players).toBeUndefined();
+
+    activeId = createPayload.id as string;
+    createdScenarioIds.push(activeId);
+
+    const updatePlayersPayload = JSON.parse(
+      (await byName.update_players_and_ball.invoke({
+        playerUpdates: [
+          {
+            team: 'attacking',
+            selector: { number: 9 },
+            changes: { x: 80, y: 34 },
+          },
+        ],
+      })) as string
+    ) as Record<string, unknown>;
+
+    expect(updatePlayersPayload).toEqual({
+      status: 'ok',
+      id: activeId,
+      title: 'Compact Output Board',
+      updatedPlayers: 1,
+      mutated: true,
+    });
   });
 });
